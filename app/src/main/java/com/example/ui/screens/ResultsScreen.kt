@@ -73,7 +73,7 @@ fun ResultsScreen(
 
             item {
                 ScoreHeroCard(
-                    pdfFileName = state.pdfFileName,
+                    sourceTitle = state.sourceTitle,
                     correctCount = state.correctCount,
                     totalCount = state.totalCount,
                     percentage = state.percentageScore,
@@ -178,7 +178,7 @@ fun ResultsScreen(
 
 @Composable
 private fun ScoreHeroCard(
-    pdfFileName: String,
+    sourceTitle: String,
     correctCount: Int,
     totalCount: Int,
     percentage: Int,
@@ -248,7 +248,7 @@ private fun ScoreHeroCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = pdfFileName,
+                    text = sourceTitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -298,7 +298,7 @@ private fun QuestionReviewCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Q$number · ${strings.questionTypeShortLabel(record.question.type)}",
+                    text = "${strings.questionNumberTag(number)} · ${strings.questionTypeShortLabel(record.question.type)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -351,12 +351,21 @@ private fun QuestionReviewCard(
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                Text(
-                    text = record.question.explanation,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(
                     modifier = Modifier.padding(10.dp),
-                )
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = strings.studyTipLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = record.question.explanation,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

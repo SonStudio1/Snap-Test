@@ -10,11 +10,11 @@ import java.util.zip.Inflater
  */
 object PdfTextExtractor {
 
-    private const val MAX_STREAMS_TO_INFLATE = 36
+    private const val MAX_STREAMS_TO_INFLATE = 48
     private const val MAX_SINGLE_STREAM_INFLATED_BYTES = 256 * 1024
-    private const val MAX_TOTAL_INFLATED_BYTES = 1024 * 1024
-    private const val MAX_EXTRACTED_CHARS = 24_000
-    private const val MAX_INSPECT_TIME_MS = 400L
+    private const val MAX_TOTAL_INFLATED_BYTES = 1536 * 1024
+    private const val MAX_EXTRACTED_CHARS = 20_000
+    private const val MAX_INSPECT_TIME_MS = 450L
 
     data class InspectionSummary(
         val hasPdfHeader: Boolean,
@@ -24,6 +24,7 @@ object PdfTextExtractor {
         val hasFontObjects: Boolean,
         val extractedText: String,
         val detectedLanguage: StudyLanguage,
+        val hasCleanReadableText: Boolean = isCleanReadableText(extractedText),
     )
 
     fun inspectBytes(bytes: ByteArray, fileNameHint: String = ""): InspectionSummary {
@@ -164,6 +165,21 @@ object PdfTextExtractor {
             code in 0x08A0..0x08FF ||
             code in 0xFB50..0xFDFF ||
             code in 0xFE70..0xFEFF
+    }
+
+    fun isCleanReadableText(text: String): Boolean {
+        if (text.length < 450) return false
+        var letters = 0
+        var weirdSymbols = 0
+        for (ch in text) {
+            when {
+                ch.isLetter() || isArabicChar(ch) -> letters++
+                ch.isDigit() || ch.isWhitespace() -> Unit
+                ch in ".,;:?!-()[]'\"/%+=*&@#$<>«»،؛؟" -> Unit
+                else -> weirdSymbols++
+            }
+        }
+        return letters >= 320 && weirdSymbols * 10 <= text.length
     }
 
     /**

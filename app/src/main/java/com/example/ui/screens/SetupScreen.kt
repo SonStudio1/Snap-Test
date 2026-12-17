@@ -1,10 +1,11 @@
 package com.example.ui.screens
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,17 +23,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.UploadFile
@@ -48,18 +53,24 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.media.StudyImageInspector
 import com.example.domain.model.DifficultyLevel
 import com.example.domain.model.PdfDocumentInfo
 import com.example.domain.model.QuestionType
 import com.example.domain.model.QuizSettings
+import com.example.domain.model.StudyImageInfo
+import com.example.domain.model.StudyMaterial
 import com.example.ui.SnapTestScreenState
 import com.example.ui.components.ResponsiveScreenContainer
 import com.example.ui.components.SessionWipedBanner
@@ -74,7 +85,9 @@ fun SetupScreen(
     state: SnapTestScreenState.Setup,
     onToggleLanguage: () -> Unit,
     onPickPdf: () -> Unit,
-    onClearPdf: () -> Unit,
+    onPickImages: () -> Unit,
+    onRemoveImage: (String) -> Unit,
+    onClearMaterial: () -> Unit,
     onSelectPresetCount: (Int) -> Unit,
     onCustomCountChanged: (String) -> Unit,
     onSelectDifficulty: (DifficultyLevel) -> Unit,
@@ -110,12 +123,15 @@ fun SetupScreen(
                 SessionWipedBanner(onDismiss = onDismissWipedBanner)
             }
 
-            PdfUploadCard(
-                selectedPdf = state.selectedPdf,
-                isInspecting = state.isInspectingPdf,
-                errorMessage = state.pdfError?.resolve(strings.language),
+            StudyMaterialUploadCard(
+                selectedMaterial = state.selectedMaterial,
+                isInspecting = state.isInspectingMaterial,
+                inspectingImages = state.inspectingImages,
+                errorMessage = state.materialError?.resolve(strings.language),
                 onPickPdf = onPickPdf,
-                onClearPdf = onClearPdf,
+                onPickImages = onPickImages,
+                onRemoveImage = onRemoveImage,
+                onClearMaterial = onClearMaterial,
             )
 
             Surface(
@@ -282,7 +298,9 @@ fun SetupScreen(
                         OutlinedButton(
                             onClick = onStartQuiz,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("retry_generation_button"),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("retry_generation_button"),
                         ) {
                             Text(strings.retryButton)
                         }
@@ -290,7 +308,7 @@ fun SetupScreen(
                 }
             }
 
-            val canStart = state.selectedPdf != null && !state.isInspectingPdf
+            val canStart = state.selectedMaterial != null && !state.isInspectingMaterial
             Button(
                 onClick = onStartQuiz,
                 enabled = canStart,
@@ -348,19 +366,22 @@ fun SetupScreen(
 }
 
 @Composable
-private fun PdfUploadCard(
-    selectedPdf: PdfDocumentInfo?,
+private fun StudyMaterialUploadCard(
+    selectedMaterial: StudyMaterial?,
     isInspecting: Boolean,
+    inspectingImages: Boolean,
     errorMessage: String?,
     onPickPdf: () -> Unit,
-    onClearPdf: () -> Unit,
+    onPickImages: () -> Unit,
+    onRemoveImage: (String) -> Unit,
+    onClearMaterial: () -> Unit,
 ) {
     val strings = LocalSnapStrings.current
     val borderBrush = when {
         errorMessage != null -> Brush.linearGradient(
             listOf(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.error.copy(alpha = 0.6f))
         )
-        selectedPdf != null -> Brush.linearGradient(
+        selectedMaterial != null -> Brush.linearGradient(
             listOf(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.secondary)
         )
         else -> Brush.linearGradient(
@@ -372,8 +393,7 @@ private fun PdfUploadCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
-            .border(width = 1.5.dp, brush = borderBrush, shape = MaterialTheme.shapes.large)
-            .clickable(enabled = !isInspecting && selectedPdf == null, onClick = onPickPdf),
+            .border(width = 1.5.dp, brush = borderBrush, shape = MaterialTheme.shapes.large),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
@@ -402,102 +422,31 @@ private fun PdfUploadCard(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = strings.validatingPdfStatus,
+                            text = if (inspectingImages) strings.validatingImagesStatus else strings.validatingPdfStatus,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
 
-                selectedPdf != null -> {
-                    val languageTag = strings.studyLanguageLabel(selectedPdf.detectedLanguage)
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.tertiaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Description,
-                                    contentDescription = strings.cdPdfStatusIcon,
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = selectedPdf.fileName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = "${selectedPdf.formattedSize} · ${strings.pageCountLabel(selectedPdf.pageCount)} · $languageTag",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = strings.pdfReadyStatus,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = onClearPdf,
-                                modifier = Modifier.testTag("clear_pdf_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = strings.clearFileCd,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
+                selectedMaterial is StudyMaterial.Pdf -> {
+                    SelectedPdfSummary(
+                        pdf = selectedMaterial.info,
+                        onPickPdf = onPickPdf,
+                        onPickImages = onPickImages,
+                        onClearMaterial = onClearMaterial,
+                    )
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = onPickPdf,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("swap_pdf_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SwapHoriz,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.swapPdfButton)
-                        }
-                    }
+                selectedMaterial is StudyMaterial.Images -> {
+                    SelectedImagesSummary(
+                        images = selectedMaterial.items,
+                        formattedTotalSize = selectedMaterial.formattedTotalSize,
+                        onAddImages = onPickImages,
+                        onSwitchToPdf = onPickPdf,
+                        onRemoveImage = onRemoveImage,
+                        onClearMaterial = onClearMaterial,
+                    )
                 }
 
                 else -> {
@@ -519,37 +468,65 @@ private fun PdfUploadCard(
                             )
                         }
                         Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.uploadPdfSubtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = strings.uploadPdfSubtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
 
-                    Button(
-                        onClick = onPickPdf,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("pick_pdf_button"),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.UploadFile,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = strings.pickPdfButton,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
+                        Button(
+                            onClick = onPickPdf,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("pick_pdf_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.UploadFile,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.pickPdfButton,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onPickImages,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("pick_images_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.pickImagesButton,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -578,6 +555,309 @@ private fun PdfUploadCard(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedPdfSummary(
+    pdf: PdfDocumentInfo,
+    onPickPdf: () -> Unit,
+    onPickImages: () -> Unit,
+    onClearMaterial: () -> Unit,
+) {
+    val strings = LocalSnapStrings.current
+    val languageTag = strings.studyLanguageLabel(pdf.detectedLanguage)
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.tertiaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Description,
+                    contentDescription = strings.cdPdfStatusIcon,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = pdf.fileName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "${pdf.formattedSize} · ${strings.pageCountLabel(pdf.pageCount)} · $languageTag",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = strings.pdfReadyStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+            }
+            IconButton(
+                onClick = onClearMaterial,
+                modifier = Modifier.testTag("clear_material_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = strings.clearFileCd,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OutlinedButton(
+            onClick = onPickPdf,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("swap_pdf_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SwapHoriz,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = strings.swapPdfButton,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        OutlinedButton(
+            onClick = onPickImages,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("pick_images_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PhotoLibrary,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = strings.pickImagesButton,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectedImagesSummary(
+    images: List<StudyImageInfo>,
+    formattedTotalSize: String,
+    onAddImages: () -> Unit,
+    onSwitchToPdf: () -> Unit,
+    onRemoveImage: (String) -> Unit,
+    onClearMaterial: () -> Unit,
+) {
+    val strings = LocalSnapStrings.current
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.tertiaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoLibrary,
+                        contentDescription = strings.cdPdfStatusIcon,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.imageBatchSummary(images.size, formattedTotalSize),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = strings.imagesReadyStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onClearMaterial,
+                    modifier = Modifier.testTag("clear_material_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = strings.clearFileCd,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(items = images, key = { it.id }) { image ->
+                    ImageThumbnailTile(
+                        image = image,
+                        removeContentDescription = strings.removeImageCd,
+                        onRemove = { onRemoveImage(image.id) },
+                    )
+                }
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OutlinedButton(
+            onClick = onAddImages,
+            enabled = images.size < StudyImageInspector.MAX_IMAGES,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("add_images_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AddPhotoAlternate,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = strings.addMoreImagesButton,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        OutlinedButton(
+            onClick = onSwitchToPdf,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("pick_pdf_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.UploadFile,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = strings.pickPdfButton,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImageThumbnailTile(
+    image: StudyImageInfo,
+    removeContentDescription: String,
+    onRemove: () -> Unit,
+) {
+    val bitmap = remember(image.id) {
+        BitmapFactory.decodeByteArray(image.thumbnailBytes, 0, image.thumbnailBytes.size)?.asImageBitmap()
+    }
+
+    Box(
+        modifier = Modifier
+            .size(92.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = image.fileName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        IconButton(
+            onClick = onRemove,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .testTag("remove_image_${image.id}"),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = removeContentDescription,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(14.dp),
+                )
             }
         }
     }

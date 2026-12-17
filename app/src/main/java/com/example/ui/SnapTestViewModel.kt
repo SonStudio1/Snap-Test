@@ -6,7 +6,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.GeminiQuizGenerationRepository
 import com.example.data.ai.QuizGenerationRepository
+import com.example.data.media.ImageBatchValidationResult
+import com.example.data.media.StudyImageInspector
 import com.example.data.pdf.PdfDocumentInspector
+import com.example.data.pdf.PdfTextExtractor
 import com.example.data.pdf.PdfValidationResult
 import com.example.domain.QuizGrader
 import com.example.domain.model.AppLanguage
@@ -14,11 +17,11 @@ import com.example.domain.model.DifficultyLevel
 import com.example.domain.model.GeneratingStage
 import com.example.domain.model.LocalizedSnapException
 import com.example.domain.model.LocalizedText
-import com.example.domain.model.PdfDocumentInfo
 import com.example.domain.model.QuestionType
 import com.example.domain.model.QuizQuestion
 import com.example.domain.model.QuizSettings
 import com.example.domain.model.StudyLanguage
+import com.example.domain.model.StudyMaterial
 import com.example.domain.model.UserAnswerRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -33,9 +36,10 @@ import kotlin.math.roundToInt
 
 sealed interface SnapTestScreenState {
     data class Setup(
-        val selectedPdf: PdfDocumentInfo? = null,
-        val isInspectingPdf: Boolean = false,
-        val pdfError: LocalizedText? = null,
+        val selectedMaterial: StudyMaterial? = null,
+        val isInspectingMaterial: Boolean = false,
+        val inspectingImages: Boolean = false,
+        val materialError: LocalizedText? = null,
         val generationError: LocalizedText? = null,
         val settings: QuizSettings = QuizSettings(),
         val customCountText: String = "",
@@ -43,13 +47,13 @@ sealed interface SnapTestScreenState {
     ) : SnapTestScreenState
 
     data class Generating(
-        val pdf: PdfDocumentInfo,
+        val material: StudyMaterial,
         val settings: QuizSettings,
         val stage: GeneratingStage = GeneratingStage.READING_FILE,
     ) : SnapTestScreenState
 
     data class InQuiz(
-        val pdfFileName: String,
+        val sourceTitle: String,
         val questions: List<QuizQuestion>,
         val currentIndex: Int = 0,
         val draftAnswer: String = "",
@@ -65,7 +69,7 @@ sealed interface SnapTestScreenState {
     }
 
     data class Results(
-        val pdfFileName: String,
+        val sourceTitle: String,
         val records: List<UserAnswerRecord>,
         val correctCount: Int,
         val totalCount: Int,
@@ -77,11 +81,12 @@ sealed interface SnapTestScreenState {
 class SnapTestViewModel @JvmOverloads constructor(
     application: Application,
     private val pdfInspector: PdfDocumentInspector = PdfDocumentInspector(application),
+    private val imageInspector: StudyImageInspector = StudyImageInspector(application),
     private val repository: QuizGenerationRepository = GeminiQuizGenerationRepository(pdfInspector),
 ) : AndroidViewModel(application) {
 
     companion object {
-        private const val OVERALL_GENERATION_TIMEOUT_MS = 70_000L
+        private const val OVERALL_GENERATION_TIMEOUT_MS = 75_000L
 
         private fun defaultDeviceLanguage(): AppLanguage =
             if (Locale.getDefault().language.startsWith("ar", ignoreCase = true)) {
@@ -98,7 +103,7 @@ class SnapTestViewModel @JvmOverloads constructor(
     val appLanguage: StateFlow<AppLanguage> = _appLanguage.asStateFlow()
 
     private var userOverrodeLanguage = false
-    private var pdfInspectionJob: Job? = null
+    private var materialInspectionJob: Job? = null
     private var generationJob: Job? = null
 
     fun toggleAppLanguage() {
@@ -111,27 +116,29 @@ class SnapTestViewModel @JvmOverloads constructor(
 
     fun onPdfSelected(uri: Uri?) {
         if (uri == null) return
-        pdfInspectionJob?.cancel()
+        materialInspectionJob?.cancel()
         generationJob?.cancel()
 
         val currentSetup = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
         _uiState.value = currentSetup.copy(
-            isInspectingPdf = true,
-            pdfError = null,
+            isInspectingMaterial = true,
+            inspectingImages = false,
+            materialError = null,
             generationError = null,
             sessionJustWiped = false,
         )
 
-        pdfInspectionJob = viewModelScope.launch {
+        materialInspectionJob = viewModelScope.launch {
             try {
                 when (val result = withTimeout(15_000L) { pdfInspector.inspect(uri) }) {
                     is PdfValidationResult.Valid -> {
                         applyDetectedStudyLanguage(result.info.detectedLanguage)
                         val latest = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
                         _uiState.value = latest.copy(
-                            selectedPdf = result.info,
-                            isInspectingPdf = false,
-                            pdfError = null,
+                            selectedMaterial = StudyMaterial.Pdf(result.info),
+                            isInspectingMaterial = false,
+                            inspectingImages = false,
+                            materialError = null,
                             generationError = null,
                         )
                     }
@@ -139,18 +146,18 @@ class SnapTestViewModel @JvmOverloads constructor(
                     is PdfValidationResult.Invalid -> {
                         val latest = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
                         _uiState.value = latest.copy(
-                            selectedPdf = null,
-                            isInspectingPdf = false,
-                            pdfError = result.localizedMessage,
+                            isInspectingMaterial = false,
+                            inspectingImages = false,
+                            materialError = result.localizedMessage,
                         )
                     }
                 }
             } catch (_: TimeoutCancellationException) {
                 val latest = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
                 _uiState.value = latest.copy(
-                    selectedPdf = null,
-                    isInspectingPdf = false,
-                    pdfError = LocalizedText(
+                    isInspectingMaterial = false,
+                    inspectingImages = false,
+                    materialError = LocalizedText(
                         en = "Reading this PDF took too long. Please try a smaller or less complex PDF.",
                         ar = "استغرقت قراءة ملف PDF وقتاً طويلاً. يرجى تجربة ملف أصغر أو أبسط.",
                     ),
@@ -160,9 +167,9 @@ class SnapTestViewModel @JvmOverloads constructor(
             } catch (e: Exception) {
                 val latest = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
                 _uiState.value = latest.copy(
-                    selectedPdf = null,
-                    isInspectingPdf = false,
-                    pdfError = toLocalizedError(
+                    isInspectingMaterial = false,
+                    inspectingImages = false,
+                    materialError = toLocalizedError(
                         throwable = e,
                         fallback = LocalizedText(
                             en = "Failed to inspect the selected PDF.",
@@ -174,13 +181,96 @@ class SnapTestViewModel @JvmOverloads constructor(
         }
     }
 
-    fun clearSelectedPdf() {
-        pdfInspectionJob?.cancel()
+    fun onImagesSelected(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        materialInspectionJob?.cancel()
+        generationJob?.cancel()
+
+        val currentSetup = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
+        val existingImages = (currentSetup.selectedMaterial as? StudyMaterial.Images)?.items.orEmpty()
+
+        _uiState.value = currentSetup.copy(
+            isInspectingMaterial = true,
+            inspectingImages = true,
+            materialError = null,
+            generationError = null,
+            sessionJustWiped = false,
+        )
+
+        materialInspectionJob = viewModelScope.launch {
+            try {
+                when (val result = withTimeout(20_000L) { imageInspector.inspectBatch(uris, existingImages) }) {
+                    is ImageBatchValidationResult.Valid -> {
+                        val latest = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
+                        _uiState.value = latest.copy(
+                            selectedMaterial = if (result.items.isNotEmpty()) {
+                                StudyMaterial.Images(result.items)
+                            } else {
+                                latest.selectedMaterial
+                            },
+                            isInspectingMaterial = false,
+                            inspectingImages = false,
+                            materialError = null,
+                            generationError = null,
+                        )
+                    }
+                    is ImageBatchValidationResult.Invalid -> {
+                        val latest = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
+                        _uiState.value = latest.copy(
+                            isInspectingMaterial = false,
+                            inspectingImages = false,
+                            materialError = result.localizedMessage,
+                        )
+                    }
+                }
+            } catch (_: TimeoutCancellationException) {
+                val latest = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
+                _uiState.value = latest.copy(
+                    isInspectingMaterial = false,
+                    inspectingImages = false,
+                    materialError = LocalizedText(
+                        en = "Preparing these photos took too long. Please pick fewer photos.",
+                        ar = "استغرق تجهيز هذه الصور وقتاً طويلاً. يرجى اختيار عدد أقل من الصور.",
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val latest = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
+                _uiState.value = latest.copy(
+                    isInspectingMaterial = false,
+                    inspectingImages = false,
+                    materialError = toLocalizedError(
+                        throwable = e,
+                        fallback = LocalizedText(
+                            en = "Could not process the selected photos.",
+                            ar = "تعذرت معالجة الصور المحددة.",
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun removeImage(imageId: String) {
+        val setup = (_uiState.value as? SnapTestScreenState.Setup) ?: return
+        val images = (setup.selectedMaterial as? StudyMaterial.Images)?.items ?: return
+        val remaining = images.filterNot { it.id == imageId }
+        _uiState.value = setup.copy(
+            selectedMaterial = if (remaining.isEmpty()) null else StudyMaterial.Images(remaining),
+            materialError = null,
+            generationError = null,
+        )
+    }
+
+    fun clearSelectedMaterial() {
+        materialInspectionJob?.cancel()
         val setup = (_uiState.value as? SnapTestScreenState.Setup) ?: return
         _uiState.value = setup.copy(
-            selectedPdf = null,
-            isInspectingPdf = false,
-            pdfError = null,
+            selectedMaterial = null,
+            isInspectingMaterial = false,
+            inspectingImages = false,
+            materialError = null,
             generationError = null,
         )
     }
@@ -253,16 +343,16 @@ class SnapTestViewModel @JvmOverloads constructor(
 
     fun startQuizGeneration() {
         val setup = _uiState.value as? SnapTestScreenState.Setup ?: return
-        val pdf = setup.selectedPdf ?: run {
+        val material = setup.selectedMaterial ?: run {
             _uiState.value = setup.copy(
-                pdfError = LocalizedText(
-                    en = "Please upload a valid PDF study file first.",
-                    ar = "يرجى رفع ملف دراسة PDF صالح أولاً.",
+                materialError = LocalizedText(
+                    en = "Please upload a PDF or pick at least one study photo first.",
+                    ar = "يرجى اختيار ملف PDF أو صورة دراسية واحدة على الأقل أولاً.",
                 )
             )
             return
         }
-        if (setup.isInspectingPdf) return
+        if (setup.isInspectingMaterial) return
 
         val safeCount = (setup.customCountText.toIntOrNull() ?: setup.settings.questionCount)
             .coerceIn(QuizSettings.MIN_QUESTIONS, QuizSettings.MAX_QUESTIONS)
@@ -271,9 +361,10 @@ class SnapTestViewModel @JvmOverloads constructor(
             topicFocus = setup.settings.topicFocus.trim(),
         )
 
+        val currentLanguage = _appLanguage.value
         generationJob?.cancel()
         _uiState.value = SnapTestScreenState.Generating(
-            pdf = pdf,
+            material = material,
             settings = normalizedSettings,
             stage = GeneratingStage.READING_FILE,
         )
@@ -282,8 +373,9 @@ class SnapTestViewModel @JvmOverloads constructor(
             try {
                 val result = withTimeout(OVERALL_GENERATION_TIMEOUT_MS) {
                     repository.generateQuiz(
-                        pdf = pdf,
+                        material = material,
                         settings = normalizedSettings,
+                        appLanguage = currentLanguage,
                         onStageChanged = { stage ->
                             val current = _uiState.value as? SnapTestScreenState.Generating
                             if (current != null) {
@@ -298,14 +390,15 @@ class SnapTestViewModel @JvmOverloads constructor(
                             _uiState.value = setup.copy(
                                 settings = normalizedSettings,
                                 generationError = LocalizedText(
-                                    en = "No questions could be generated from this PDF. Try adjusting your topic focus or file.",
-                                    ar = "تعذر إنشاء أسئلة من هذا الملف. جرّب تعديل الموضوع أو اختيار ملف آخر.",
+                                    en = "No questions could be generated from this study material. Try adjusting your focus or files.",
+                                    ar = "تعذر إنشاء أسئلة من هذا المحتوى الدراسي. جرّب تعديل الموضوع أو اختيار ملفات أخرى.",
                                 ),
                             )
                         } else {
                             applyDetectedStudyLanguage(generated.detectedLanguage)
+                            val activeLang = _appLanguage.value
                             _uiState.value = SnapTestScreenState.InQuiz(
-                                pdfFileName = pdf.fileName,
+                                sourceTitle = material.displayTitle(activeLang),
                                 questions = generated.questions,
                                 currentIndex = 0,
                                 detectedLanguage = generated.detectedLanguage,
@@ -329,8 +422,8 @@ class SnapTestViewModel @JvmOverloads constructor(
                 _uiState.value = setup.copy(
                     settings = normalizedSettings,
                     generationError = LocalizedText(
-                        en = "Quiz generation timed out. Try a smaller PDF or fewer questions, then tap Retry.",
-                        ar = "انتهت مهلة إنشاء الاختبار. جرّب ملفاً أصغر أو عدداً أقل من الأسئلة ثم اضغط إعادة المحاولة.",
+                        en = "Quiz generation timed out. Your selections are preserved — tap Retry.",
+                        ar = "انتهت مهلة إنشاء الاختبار. اختياراتك ما زالت محفوظة — اضغط إعادة المحاولة.",
                     ),
                 )
             } catch (e: CancellationException) {
@@ -354,7 +447,7 @@ class SnapTestViewModel @JvmOverloads constructor(
         val generating = _uiState.value as? SnapTestScreenState.Generating ?: return
         generationJob?.cancel()
         _uiState.value = SnapTestScreenState.Setup(
-            selectedPdf = generating.pdf,
+            selectedMaterial = generating.material,
             settings = generating.settings,
         )
     }
@@ -393,7 +486,7 @@ class SnapTestViewModel @JvmOverloads constructor(
             val correct = quiz.completedRecords.count { it.isCorrect }
             val percentage = ((correct.toFloat() / total.toFloat()) * 100f).roundToInt()
             _uiState.value = SnapTestScreenState.Results(
-                pdfFileName = quiz.pdfFileName,
+                sourceTitle = quiz.sourceTitle,
                 records = quiz.completedRecords,
                 correctCount = correct,
                 totalCount = quiz.completedRecords.size,
@@ -420,7 +513,7 @@ class SnapTestViewModel @JvmOverloads constructor(
     }
 
     fun wipeSessionAndReset(showWipedConfirmation: Boolean = true) {
-        pdfInspectionJob?.cancel()
+        materialInspectionJob?.cancel()
         generationJob?.cancel()
         userOverrodeLanguage = false
         _appLanguage.value = defaultDeviceLanguage()
@@ -430,9 +523,10 @@ class SnapTestViewModel @JvmOverloads constructor(
             }
         }
         _uiState.value = SnapTestScreenState.Setup(
-            selectedPdf = null,
-            isInspectingPdf = false,
-            pdfError = null,
+            selectedMaterial = null,
+            isInspectingMaterial = false,
+            inspectingImages = false,
+            materialError = null,
             generationError = null,
             settings = QuizSettings(),
             customCountText = "",
@@ -459,12 +553,12 @@ class SnapTestViewModel @JvmOverloads constructor(
 
     private fun toLocalizedError(throwable: Throwable, fallback: LocalizedText): LocalizedText {
         if (throwable is LocalizedSnapException) return throwable.localized
-        val msg = throwable.localizedMessage?.takeIf { it.isNotBlank() }
-        return if (msg != null) {
-            LocalizedText(en = msg, ar = msg)
-        } else {
-            fallback
-        }
+        val msg = throwable.localizedMessage?.takeIf { it.isNotBlank() } ?: return fallback
+        val hasArabic = msg.any(PdfTextExtractor::isArabicChar)
+        return LocalizedText(
+            en = if (hasArabic) fallback.en else msg,
+            ar = if (hasArabic) msg else fallback.ar,
+        )
     }
 
     private inline fun updateSetup(transform: (SnapTestScreenState.Setup) -> SnapTestScreenState.Setup) {
@@ -473,7 +567,7 @@ class SnapTestViewModel @JvmOverloads constructor(
     }
 
     override fun onCleared() {
-        pdfInspectionJob?.cancel()
+        materialInspectionJob?.cancel()
         generationJob?.cancel()
         super.onCleared()
     }

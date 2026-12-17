@@ -34,18 +34,22 @@ object QuizResponseParser {
 
             if (root.optBoolean("insufficientContent", false)) {
                 val reason = root.optString("errorReason").trim()
-                return Result.failure(
-                    if (reason.isNotBlank()) {
-                        IllegalStateException(reason)
-                    } else {
-                        LocalizedSnapException(
-                            LocalizedText(
-                                en = "This PDF does not contain enough readable text to generate a grounded quiz.",
-                                ar = "لا يحتوي ملف PDF هذا على نص مقروء كافٍ لإنشاء اختبار موثق.",
-                            )
-                        )
-                    }
-                )
+                val hasArabicReason = reason.any(PdfTextExtractor::isArabicChar)
+                val localized = when {
+                    reason.isNotBlank() && hasArabicReason -> LocalizedText(
+                        en = "The uploaded material does not contain enough clear educational content to build a quiz.",
+                        ar = reason,
+                    )
+                    reason.isNotBlank() -> LocalizedText(
+                        en = reason,
+                        ar = "لا يحتوي المحتوى المرفوع على نص أو صور تعليمية واضحة بما يكفي لإنشاء اختبار.",
+                    )
+                    else -> LocalizedText(
+                        en = "The uploaded study material does not contain enough readable educational content to build a quiz.",
+                        ar = "لا يحتوي المحتوى الدراسي المرفوع على مادة تعليمية مقروءة كافية لإنشاء اختبار.",
+                    )
+                }
+                return Result.failure(LocalizedSnapException(localized))
             }
 
             val languageLabel = root.optString("detectedLanguage").trim().lowercase()
@@ -76,8 +80,8 @@ object QuizResponseParser {
                 return Result.failure(
                     LocalizedSnapException(
                         LocalizedText(
-                            en = "No valid questions could be built from this PDF. Try adjusting your settings or file.",
-                            ar = "تعذر إنشاء أسئلة صالحة من هذا الملف. جرّب تعديل الإعدادات أو اختيار ملف آخر.",
+                            en = "No valid questions could be built from this study material. Try another file or adjust your settings.",
+                            ar = "تعذر إنشاء أسئلة صالحة من هذا المحتوى الدراسي. جرّب تعديل الإعدادات أو اختيار ملفات أخرى.",
                         )
                     )
                 )
@@ -99,7 +103,7 @@ object QuizResponseParser {
                 LocalizedSnapException(
                     LocalizedText(
                         en = "Could not read the generated quiz format (${e.message}). Please tap Retry.",
-                        ar = "تعذرت قراءة تنسيق الاختبار المُنشأ (${e.message}). يرجى الضغط على إعادة المحاولة.",
+                        ar = "تعذرت قراءة تنسيق الاختبار المُنشأ. يرجى الضغط على إعادة المحاولة.",
                     )
                 )
             )
@@ -157,9 +161,9 @@ object QuizResponseParser {
             .filter { it.isNotBlank() }
 
         val defaultExplanation = if (isArabicQuestion) {
-            "راجع الجزء المرتبط بهذا المفهوم في ملف الدراسة."
+            "تؤكد المادة الدراسية المرفوعة هذه الحقيقة بناءً على المفهوم الأساسي الوارد في النص."
         } else {
-            "Review the related section in your uploaded PDF."
+            "This answer is supported directly by the core concept in your uploaded study material."
         }
 
         return QuizQuestion(

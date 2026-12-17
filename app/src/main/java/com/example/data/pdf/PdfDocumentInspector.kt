@@ -23,7 +23,7 @@ class PdfDocumentInspector(
     companion object {
         const val MAX_FILE_SIZE_BYTES = 15L * 1024L * 1024L
         const val MAX_INLINE_UPLOAD_BYTES = 10L * 1024L * 1024L
-        private const val MAX_INSPECT_BYTES = 3 * 1024 * 1024
+        private const val MAX_INSPECT_BYTES = 5 * 1024 * 1024
     }
 
     suspend fun inspect(uri: Uri): PdfValidationResult = withContext(Dispatchers.IO) {
@@ -56,7 +56,7 @@ class PdfDocumentInspector(
                 return@withContext PdfValidationResult.Invalid(
                     LocalizedText(
                         en = "Unsupported file type ($mimeType). Please pick a .pdf document.",
-                        ar = "نوع الملف غير مدعوم ($mimeType). يرجى اختيار ملف PDF.",
+                        ar = "نوع الملف غير مدعوم. يرجى اختيار ملف PDF.",
                     )
                 )
             }
@@ -126,7 +126,7 @@ class PdfDocumentInspector(
                 return@withContext PdfValidationResult.Invalid(
                     LocalizedText(
                         en = "This file isn't a valid PDF (missing %PDF header). Please choose an actual PDF.",
-                        ar = "هذا الملف ليس مستند PDF صالحاً (يفتقد ترويسة %PDF). يرجى اختيار ملف PDF حقيقي.",
+                        ar = "هذا الملف ليس مستند PDF صالحاً. يرجى اختيار ملف PDF حقيقي.",
                     )
                 )
             }
@@ -186,13 +186,13 @@ class PdfDocumentInspector(
             if (summary.hasImageXObjects && !summary.hasTextOperators && !summary.hasFontObjects) {
                 return@withContext PdfValidationResult.Invalid(
                     LocalizedText(
-                        en = "This PDF appears to be scanned/image-only without selectable text. Please upload a text-based PDF.",
-                        ar = "يبدو أن ملف PDF هذا ممسوح ضوئياً (صور فقط) بدون نص قابل للتحديد. يرجى رفع ملف PDF نصي.",
+                        en = "This PDF appears to be scanned/image-only without selectable text. Try taking photos of the pages and picking them as images, or upload a text-based PDF.",
+                        ar = "يبدو أن ملف PDF هذا ممسوح ضوئياً (صور فقط) بدون نص قابل للتحديد. يمكنك التقاط صور للصفحات واختيارها كصور، أو رفع ملف PDF نصي.",
                     )
                 )
             }
 
-            if (reportedSize > MAX_INLINE_UPLOAD_BYTES && summary.extractedText.length < 350) {
+            if (reportedSize > MAX_INLINE_UPLOAD_BYTES && !summary.hasCleanReadableText) {
                 val formatted = formatByteSize(reportedSize)
                 return@withContext PdfValidationResult.Invalid(
                     LocalizedText(
@@ -211,6 +211,7 @@ class PdfDocumentInspector(
                     extractedPreviewText = summary.extractedText,
                     hasSelectableText = summary.hasTextOperators,
                     detectedLanguage = summary.detectedLanguage,
+                    hasCleanReadableText = summary.hasCleanReadableText,
                 )
             )
         } catch (_: SecurityException) {
@@ -223,8 +224,9 @@ class PdfDocumentInspector(
         } catch (e: Exception) {
             PdfValidationResult.Invalid(
                 LocalizedText(
-                    en = e.localizedMessage ?: "Couldn't read that PDF. Please try another file.",
-                    ar = e.localizedMessage ?: "تعذرت قراءة ملف PDF هذا. يرجى تجربة ملف آخر.",
+                    en = e.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?: "Couldn't read that PDF. Please try another file.",
+                    ar = "تعذرت قراءة ملف PDF هذا. يرجى تجربة ملف آخر.",
                 )
             )
         }

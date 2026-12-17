@@ -13,9 +13,12 @@ import com.example.domain.model.PdfDocumentInfo
 import com.example.domain.model.QuestionType
 import com.example.domain.model.QuizQuestion
 import com.example.domain.model.QuizSettings
+import com.example.domain.model.StudyImageInfo
 import com.example.domain.model.StudyLanguage
+import com.example.domain.model.StudyMaterial
 import com.example.ui.localization.stringsFor
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -81,6 +84,13 @@ class SnapTestUnitTests {
     }
 
     @Test
+    fun `isCleanReadableText distinguishes clean study text from short or garbled text`() {
+        val longStudy = "Photosynthesis is the biochemical process in chloroplasts that transforms light energy into chemical energy stored in glucose molecules. ".repeat(5)
+        assertTrue(PdfTextExtractor.isCleanReadableText(longStudy))
+        assertFalse(PdfTextExtractor.isCleanReadableText("Too short"))
+    }
+
+    @Test
     fun `quiz response parser parses Arabic quiz with Arabic True False options`() {
         val payload = """
             ```json
@@ -108,11 +118,11 @@ class SnapTestUnitTests {
     }
 
     @Test
-    fun `quiz response parser surfaces insufficientContent error`() {
+    fun `quiz response parser surfaces insufficientContent error without English leakage into Arabic`() {
         val payload = """
             {
               "insufficientContent": true,
-              "errorReason": "This PDF contains only scanned images.",
+              "errorReason": "This file contains only a blank cover.",
               "detectedLanguage": "English",
               "questions": []
             }
@@ -120,7 +130,57 @@ class SnapTestUnitTests {
 
         val result = QuizResponseParser.parse(payload)
         assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message?.contains("scanned images") == true)
+        val ex = result.exceptionOrNull() as? LocalizedSnapException
+        assertTrue(ex != null)
+        assertTrue(ex!!.localized.en.contains("blank cover"))
+        assertFalse(ex.localized.ar.contains("blank cover"))
+        assertTrue(ex.localized.ar.any(PdfTextExtractor::isArabicChar))
+    }
+
+    @Test
+    fun `gemini request body includes anti-triviality rules, strict Arabic policy, and multi-image parts`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = GeminiQuizGenerationRepository(PdfDocumentInspector(context))
+        val images = StudyMaterial.Images(
+            listOf(
+                StudyImageInfo(
+                    id = "1",
+                    uriString = "content://img/1",
+                    fileName = "page1.jpg",
+                    originalSizeBytes = 1000L,
+                    compressedBytes = byteArrayOf(1, 2, 3),
+                    width = 800,
+                    height = 600,
+                    thumbnailBytes = byteArrayOf(1),
+                ),
+                StudyImageInfo(
+                    id = "2",
+                    uriString = "content://img/2",
+                    fileName = "page2.jpg",
+                    originalSizeBytes = 1200L,
+                    compressedBytes = byteArrayOf(4, 5, 6),
+                    width = 800,
+                    height = 600,
+                    thumbnailBytes = byteArrayOf(2),
+                ),
+            )
+        )
+
+        val bodyJson = repo.buildGeminiRequestBody(
+            material = images,
+            settings = QuizSettings(questionCount = 5),
+            appLanguage = AppLanguage.ARABIC,
+        )
+        val root = JSONObject(bodyJson)
+        val systemText = root.getJSONObject("systemInstruction")
+            .getJSONArray("parts").getJSONObject(0).getString("text")
+        assertTrue(systemText.contains("FORBIDDEN TRIVIAL QUESTIONS"))
+        assertTrue(systemText.contains("STRICT ARABIC OUTPUT POLICY"))
+
+        val parts = root.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+        assertEquals(3, parts.length())
+        assertEquals("image/jpeg", parts.getJSONObject(0).getJSONObject("inline_data").getString("mime_type"))
+        assertEquals("image/jpeg", parts.getJSONObject(1).getJSONObject("inline_data").getString("mime_type"))
     }
 
     @Test
@@ -158,17 +218,19 @@ class SnapTestUnitTests {
             pdfInspector = PdfDocumentInspector(context),
             apiKeyProvider = { "MY_GEMINI_API_KEY" },
         )
-        val pdf = PdfDocumentInfo(
-            uriString = "content://test/doc.pdf",
-            fileName = "doc.pdf",
-            fileSizeBytes = 1024L,
-            pageCount = 2,
-            extractedPreviewText = "Sample chemistry study notes",
-            hasSelectableText = true,
-            detectedLanguage = StudyLanguage.ENGLISH,
+        val pdf = StudyMaterial.Pdf(
+            PdfDocumentInfo(
+                uriString = "content://test/doc.pdf",
+                fileName = "doc.pdf",
+                fileSizeBytes = 1024L,
+                pageCount = 2,
+                extractedPreviewText = "Sample chemistry study notes",
+                hasSelectableText = true,
+                detectedLanguage = StudyLanguage.ENGLISH,
+            )
         )
 
-        val result = repo.generateQuiz(pdf, QuizSettings())
+        val result = repo.generateQuiz(pdf, QuizSettings(), AppLanguage.ARABIC)
         assertTrue(result.isFailure)
         val ex = result.exceptionOrNull() as? LocalizedSnapException
         assertTrue(ex != null)
@@ -182,7 +244,9 @@ class SnapTestUnitTests {
         val ar = stringsFor(AppLanguage.ARABIC)
         assertEquals("Generate Quiz", en.generateQuizButton)
         assertEquals("إنشاء الاختبار", ar.generateQuizButton)
-        assertEquals("Finish & Wipe Session", en.finishAndWipeButton)
-        assertEquals("إنهاء ومسح الجلسة", ar.finishAndWipeButton)
+        assertEquals("Pick Photos", en.pickImagesButton)
+        assertEquals("اختيار صور", ar.pickImagesButton)
+        assertEquals("Q1", en.questionNumberTag(1))
+        assertEquals("س1", ar.questionNumberTag(1))
     }
 }

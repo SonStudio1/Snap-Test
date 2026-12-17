@@ -6,6 +6,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -23,6 +24,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.media.StudyImageInspector
 import com.example.domain.model.AppLanguage
 import com.example.ui.SnapTestScreenState
 import com.example.ui.SnapTestViewModel
@@ -74,6 +76,22 @@ fun SnapTestApp(
         viewModel.onPdfSelected(uri)
     }
 
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(
+            maxItems = StudyImageInspector.MAX_IMAGES,
+        ),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.onImagesSelected(uris)
+        }
+    }
+
+    val launchImagePicker = {
+        imagePickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
     CompositionLocalProvider(
         LocalLayoutDirection provides layoutDirection,
         LocalSnapStrings provides strings,
@@ -90,7 +108,9 @@ fun SnapTestApp(
                         state = state,
                         onToggleLanguage = viewModel::toggleAppLanguage,
                         onPickPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                        onClearPdf = viewModel::clearSelectedPdf,
+                        onPickImages = launchImagePicker,
+                        onRemoveImage = viewModel::removeImage,
+                        onClearMaterial = viewModel::clearSelectedMaterial,
                         onSelectPresetCount = viewModel::selectPresetQuestionCount,
                         onCustomCountChanged = viewModel::onCustomQuestionCountChanged,
                         onSelectDifficulty = viewModel::selectDifficulty,

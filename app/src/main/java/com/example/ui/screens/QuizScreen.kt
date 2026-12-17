@@ -122,7 +122,7 @@ fun QuizScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = state.pdfFileName,
+                        text = state.sourceTitle,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -397,6 +397,15 @@ fun QuizScreen(
                                         },
                                     )
                                 }
+                                Text(
+                                    text = strings.studyTipLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isRight) {
+                                        MaterialTheme.colorScheme.tertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    },
+                                )
                                 Text(
                                     text = question.explanation,
                                     style = MaterialTheme.typography.bodyMedium,

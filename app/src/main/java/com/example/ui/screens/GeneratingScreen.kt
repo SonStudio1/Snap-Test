@@ -165,7 +165,7 @@ fun GeneratingScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        MetaChip(state.pdf.fileName)
+                        MetaChip(state.material.displayTitle(strings.language))
                         MetaChip(strings.questionsCountChip(state.settings.questionCount))
                         MetaChip(strings.difficultyLabel(state.settings.difficulty))
                         if (state.settings.topicFocus.isNotBlank()) {

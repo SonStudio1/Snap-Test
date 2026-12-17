@@ -46,8 +46,8 @@ enum class StudyLanguage(val label: String, val arabicLabel: String) {
 }
 
 enum class GeneratingStage(val stepNumber: Int, val label: String, val arabicLabel: String) {
-    READING_FILE(1, "Reading PDF file…", "قراءة ملف PDF…"),
-    EXTRACTING_CONTENT(2, "Extracting study content…", "استخراج المحتوى الدراسي…"),
+    READING_FILE(1, "Reading study files…", "قراءة الملفات الدراسية…"),
+    EXTRACTING_CONTENT(2, "Preparing study content…", "تجهيز المحتوى الدراسي…"),
     GENERATING_QUESTIONS(3, "Generating grounded questions…", "إنشاء الأسئلة المعتمدة…"),
 }
 
@@ -75,12 +75,85 @@ data class PdfDocumentInfo(
     val extractedPreviewText: String,
     val hasSelectableText: Boolean,
     val detectedLanguage: StudyLanguage = StudyLanguage.AUTO,
+    val hasCleanReadableText: Boolean = extractedPreviewText.length >= 450,
 ) {
     val formattedSize: String
         get() = formatByteSize(fileSizeBytes)
 
     val hasRichExtractedText: Boolean
-        get() = extractedPreviewText.length >= 350
+        get() = hasCleanReadableText && extractedPreviewText.length >= 450
+}
+
+data class StudyImageInfo(
+    val id: String,
+    val uriString: String,
+    val fileName: String,
+    val originalSizeBytes: Long,
+    val compressedBytes: ByteArray,
+    val width: Int,
+    val height: Int,
+    val thumbnailBytes: ByteArray,
+) {
+    val compressedSizeBytes: Long
+        get() = compressedBytes.size.toLong()
+
+    val formattedSize: String
+        get() = formatByteSize(compressedSizeBytes)
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is StudyImageInfo) return false
+        return id == other.id &&
+            uriString == other.uriString &&
+            fileName == other.fileName &&
+            originalSizeBytes == other.originalSizeBytes &&
+            width == other.width &&
+            height == other.height &&
+            compressedBytes.contentEquals(other.compressedBytes) &&
+            thumbnailBytes.contentEquals(other.thumbnailBytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + uriString.hashCode()
+        result = 31 * result + fileName.hashCode()
+        result = 31 * result + originalSizeBytes.hashCode()
+        result = 31 * result + width
+        result = 31 * result + height
+        result = 31 * result + compressedBytes.contentHashCode()
+        result = 31 * result + thumbnailBytes.contentHashCode()
+        return result
+    }
+}
+
+sealed interface StudyMaterial {
+    val detectedLanguage: StudyLanguage
+    val totalSizeBytes: Long
+
+    val formattedTotalSize: String
+        get() = formatByteSize(totalSizeBytes)
+
+    fun displayTitle(language: AppLanguage): String
+
+    data class Pdf(val info: PdfDocumentInfo) : StudyMaterial {
+        override val detectedLanguage: StudyLanguage get() = info.detectedLanguage
+        override val totalSizeBytes: Long get() = info.fileSizeBytes
+        override fun displayTitle(language: AppLanguage): String = info.fileName
+    }
+
+    data class Images(val items: List<StudyImageInfo>) : StudyMaterial {
+        override val detectedLanguage: StudyLanguage get() = StudyLanguage.AUTO
+        override val totalSizeBytes: Long get() = items.sumOf { it.compressedSizeBytes }
+        override fun displayTitle(language: AppLanguage): String = when {
+            items.size == 1 -> items.first().fileName
+            language == AppLanguage.ARABIC -> when (items.size) {
+                2 -> "صورتان دراسيتان"
+                in 3..10 -> "${items.size} صور دراسية"
+                else -> "${items.size} صورة دراسية"
+            }
+            else -> "${items.size} study photos"
+        }
+    }
 }
 
 fun formatByteSize(bytes: Long): String {

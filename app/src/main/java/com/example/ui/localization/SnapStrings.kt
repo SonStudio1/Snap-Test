@@ -14,10 +14,15 @@ data class SnapStrings(
     val uploadPdfTitle: String,
     val uploadPdfSubtitle: String,
     val pickPdfButton: String,
+    val pickImagesButton: String,
+    val addMoreImagesButton: String,
     val swapPdfButton: String,
     val clearFileCd: String,
+    val removeImageCd: String,
     val validatingPdfStatus: String,
+    val validatingImagesStatus: String,
     val pdfReadyStatus: String,
+    val imagesReadyStatus: String,
     val quizSettingsTitle: String,
     val questionCountLabel: String,
     val customCountHint: String,
@@ -42,6 +47,7 @@ data class SnapStrings(
     val shortAnswerHint: String,
     val correctFeedbackTitle: String,
     val incorrectPrefix: String,
+    val studyTipLabel: String,
     val resultsTitle: String,
     val resultsBreakdownTitle: String,
     val finishAndWipeButton: String,
@@ -51,11 +57,6 @@ data class SnapStrings(
     val yourAnswerPrefix: String,
     val correctAnswerPrefix: String,
     val pdfMissingError: String,
-    val pdfTimeoutError: String,
-    val pdfGenericError: String,
-    val generationTimeoutError: String,
-    val generationEmptyError: String,
-    val generationGenericError: String,
     val cdBrandLogo: String,
     val cdPdfStatusIcon: String,
     val cdCorrectAnswer: String,
@@ -72,9 +73,30 @@ data class SnapStrings(
         }
     }
 
+    fun imageBatchSummary(count: Int, formattedSize: String): String = when (language) {
+        AppLanguage.ENGLISH -> {
+            val noun = if (count == 1) "1 photo" else "$count photos"
+            "$noun · $formattedSize"
+        }
+        AppLanguage.ARABIC -> {
+            val noun = when (count) {
+                1 -> "صورة واحدة"
+                2 -> "صورتان"
+                in 3..10 -> "$count صور"
+                else -> "$count صورة"
+            }
+            "$noun · $formattedSize"
+        }
+    }
+
     fun questionProgress(current: Int, total: Int): String = when (language) {
         AppLanguage.ENGLISH -> "Question $current of $total"
         AppLanguage.ARABIC -> "السؤال $current من $total"
+    }
+
+    fun questionNumberTag(number: Int): String = when (language) {
+        AppLanguage.ENGLISH -> "Q$number"
+        AppLanguage.ARABIC -> "س$number"
     }
 
     fun questionsCountChip(count: Int): String = when (language) {
@@ -136,14 +158,19 @@ data class SnapStrings(
 val EnglishSnapStrings = SnapStrings(
     language = AppLanguage.ENGLISH,
     zeroLoginBadge = "Zero login · Ephemeral session",
-    brandTagline = "PDF to practice quiz in seconds. Wiped clean when done.",
-    uploadPdfTitle = "Drop in your study PDF",
-    uploadPdfSubtitle = "Tap to pick a PDF from your device (max 15 MB)",
+    brandTagline = "Turn PDFs or study photos into a quiz in seconds. Wiped clean when done.",
+    uploadPdfTitle = "Add study PDF or photos",
+    uploadPdfSubtitle = "Pick a PDF (max 15 MB) or up to 8 photos of pages, slides, or notes",
     pickPdfButton = "Choose PDF",
+    pickImagesButton = "Pick Photos",
+    addMoreImagesButton = "Add Photos",
     swapPdfButton = "Swap PDF",
-    clearFileCd = "Clear file",
-    validatingPdfStatus = "Reading & validating PDF…",
+    clearFileCd = "Clear selected material",
+    removeImageCd = "Remove image",
+    validatingPdfStatus = "Reading & optimizing PDF…",
+    validatingImagesStatus = "Optimizing selected photos…",
     pdfReadyStatus = "PDF validated & ready",
+    imagesReadyStatus = "Photos optimized & ready",
     quizSettingsTitle = "Quiz Settings",
     questionCountLabel = "Questions",
     customCountHint = "Custom (3–25)",
@@ -152,15 +179,15 @@ val EnglishSnapStrings = SnapStrings(
     topicFocusLabel = "Topic or Chapter Focus (Optional)",
     topicFocusPlaceholder = "e.g., Chapter 4, Photosynthesis, Equations…",
     generateQuizButton = "Generate Quiz",
-    privacyWipeNotice = "All PDF references, questions, answers, and scores are held only in volatile memory and wiped completely when you finish.",
-    sessionWipedBanner = "Previous session wiped — zero files or answers retained.",
+    privacyWipeNotice = "All file references, photos, questions, answers, and scores live only in volatile memory and are wiped completely when you finish.",
+    sessionWipedBanner = "Previous session wiped — zero files, photos, or answers retained.",
     dismissCd = "Dismiss notification",
     retryButton = "Retry",
-    generatingSubtitle = "Grounds every question in your uploaded PDF and matches its language.",
+    generatingSubtitle = "Builds meaningful study questions directly from your material and matches its language.",
     cancelButton = "Cancel",
     exitWipeButton = "Exit & Wipe",
     exitDialogTitle = "Exit & Wipe Session?",
-    exitDialogBody = "Leaving now will wipe your uploaded PDF reference, questions, and current quiz progress from memory.",
+    exitDialogBody = "Leaving now will wipe your uploaded files, photos, questions, and current quiz progress from memory.",
     keepGoingButton = "Keep Going",
     checkAnswerButton = "Check Answer",
     nextQuestionButton = "Next Question",
@@ -168,6 +195,7 @@ val EnglishSnapStrings = SnapStrings(
     shortAnswerHint = "Type your short answer…",
     correctFeedbackTitle = "Correct!",
     incorrectPrefix = "Not quite — Answer:",
+    studyTipLabel = "Study note",
     resultsTitle = "Quiz Complete",
     resultsBreakdownTitle = "Question Breakdown",
     finishAndWipeButton = "Finish & Wipe Session",
@@ -176,14 +204,9 @@ val EnglishSnapStrings = SnapStrings(
     wrongBadge = "Wrong",
     yourAnswerPrefix = "Your answer:",
     correctAnswerPrefix = "Correct answer:",
-    pdfMissingError = "Please upload a valid PDF study file first.",
-    pdfTimeoutError = "Reading this PDF took too long. Please try a smaller or less complex PDF.",
-    pdfGenericError = "Failed to inspect the selected PDF.",
-    generationTimeoutError = "Quiz generation timed out. Try a smaller PDF or fewer questions, then tap Retry.",
-    generationEmptyError = "No questions could be generated from this PDF. Try adjusting your topic focus or file.",
-    generationGenericError = "Failed to generate quiz questions. Please tap Retry.",
+    pdfMissingError = "Please upload a PDF or pick at least one study photo first.",
     cdBrandLogo = "Snap Test app mark",
-    cdPdfStatusIcon = "PDF status indicator",
+    cdPdfStatusIcon = "Study file status indicator",
     cdCorrectAnswer = "Correct answer",
     cdWrongAnswer = "Incorrect answer",
     languageToggleCd = "Switch interface language",
@@ -192,14 +215,19 @@ val EnglishSnapStrings = SnapStrings(
 val ArabicSnapStrings = SnapStrings(
     language = AppLanguage.ARABIC,
     zeroLoginBadge = "بدون تسجيل دخول · جلسة مؤقتة",
-    brandTagline = "حوّل ملف PDF إلى اختبار تدريبي في ثوانٍ، ويُمسح بالكامل عند الانتهاء.",
-    uploadPdfTitle = "أضف ملف الدراسة PDF",
-    uploadPdfSubtitle = "اضغط لاختيار ملف PDF من جهازك (الحد الأقصى 15 ميجابايت)",
-    pickPdfButton = "اختيار ملف PDF",
+    brandTagline = "حوّل ملفات PDF أو صور الصفحات والملاحظات إلى اختبار سريع، ويُمسح كل شيء عند الانتهاء.",
+    uploadPdfTitle = "أضف ملف PDF أو صور الدراسة",
+    uploadPdfSubtitle = "اختر ملف PDF (حتى 15 ميجابايت) أو حتى 8 صور للصفحات والشرائح والملاحظات",
+    pickPdfButton = "اختيار PDF",
+    pickImagesButton = "اختيار صور",
+    addMoreImagesButton = "إضافة صور",
     swapPdfButton = "تغيير الملف",
-    clearFileCd = "إزالة الملف",
+    clearFileCd = "إزالة المحتوى المحدد",
+    removeImageCd = "حذف الصورة",
     validatingPdfStatus = "جاري قراءة وفحص ملف PDF…",
+    validatingImagesStatus = "جاري تجهيز وضغط الصور المختارة…",
     pdfReadyStatus = "ملف PDF جاهز ومُتحقق منه",
+    imagesReadyStatus = "الصور جاهزة ومضغوطة للإرسال السريع",
     quizSettingsTitle = "إعدادات الاختبار",
     questionCountLabel = "عدد الأسئلة",
     customCountHint = "مخصص (3–25)",
@@ -208,15 +236,15 @@ val ArabicSnapStrings = SnapStrings(
     topicFocusLabel = "التركيز على موضوع أو فصل (اختياري)",
     topicFocusPlaceholder = "مثال: الفصل الرابع، البناء الضوئي، المعادلات…",
     generateQuizButton = "إنشاء الاختبار",
-    privacyWipeNotice = "جميع مراجع PDF والأسئلة والإجابات والنتائج تبقى في الذاكرة المؤقتة فقط وتُمسح بالكامل عند الانتهاء.",
-    sessionWipedBanner = "تم مسح الجلسة السابقة بالكامل — لم يُحتفظ بأي ملفات أو إجابات.",
+    privacyWipeNotice = "جميع مراجع الملفات والصور والأسئلة والإجابات والنتائج تبقى في الذاكرة المؤقتة فقط وتُمسح بالكامل عند الانتهاء.",
+    sessionWipedBanner = "تم مسح الجلسة السابقة بالكامل — لم يُحتفظ بأي ملفات أو صور أو إجابات.",
     dismissCd = "إغلاق التنبيه",
     retryButton = "إعادة المحاولة",
-    generatingSubtitle = "يتم استخراج كل سؤال بدقة من ملف PDF المرفوع وبنفس لغته.",
+    generatingSubtitle = "يتم استخراج أسئلة تعليمية دقيقة من المحتوى المرفوع مع توضيح الإجابة وبنفس اللغة.",
     cancelButton = "إلغاء",
     exitWipeButton = "خروج ومسح",
     exitDialogTitle = "إنهاء ومسح الجلسة؟",
-    exitDialogBody = "سيؤدي الخروج الآن إلى مسح مرجع ملف PDF والأسئلة وتقدم الاختبار الحالي من الذاكرة.",
+    exitDialogBody = "سيؤدي الخروج الآن إلى مسح الملفات والصور والأسئلة وتقدم الاختبار الحالي من الذاكرة.",
     keepGoingButton = "متابعة الاختبار",
     checkAnswerButton = "تحقق من الإجابة",
     nextQuestionButton = "السؤال التالي",
@@ -224,6 +252,7 @@ val ArabicSnapStrings = SnapStrings(
     shortAnswerHint = "اكتب إجابتك القصيرة هنا…",
     correctFeedbackTitle = "إجابة صحيحة!",
     incorrectPrefix = "إجابة غير دقيقة — الصحيح:",
+    studyTipLabel = "معلومة تعليمية",
     resultsTitle = "اكتمل الاختبار",
     resultsBreakdownTitle = "تفصيل الأسئلة",
     finishAndWipeButton = "إنهاء ومسح الجلسة",
@@ -232,14 +261,9 @@ val ArabicSnapStrings = SnapStrings(
     wrongBadge = "خطأ",
     yourAnswerPrefix = "إجابتك:",
     correctAnswerPrefix = "الإجابة الصحيحة:",
-    pdfMissingError = "يرجى رفع ملف دراسة PDF صالح أولاً.",
-    pdfTimeoutError = "استغرقت قراءة ملف PDF وقتاً طويلاً. يرجى تجربة ملف أصغر أو أبسط.",
-    pdfGenericError = "تعذر فحص ملف PDF المحدد.",
-    generationTimeoutError = "انتهت مهلة إنشاء الاختبار. جرّب ملفاً أصغر أو عدداً أقل من الأسئلة ثم اضغط إعادة المحاولة.",
-    generationEmptyError = "تعذر إنشاء أسئلة من هذا الملف. جرّب تعديل الموضوع أو اختيار ملف آخر.",
-    generationGenericError = "تعذر إنشاء أسئلة الاختبار. يرجى الضغط على إعادة المحاولة.",
+    pdfMissingError = "يرجى اختيار ملف PDF أو صورة دراسية واحدة على الأقل أولاً.",
     cdBrandLogo = "شعار Snap Test",
-    cdPdfStatusIcon = "مؤشر حالة ملف PDF",
+    cdPdfStatusIcon = "مؤشر حالة ملف الدراسة",
     cdCorrectAnswer = "إجابة صحيحة",
     cdWrongAnswer = "إجابة خاطئة",
     languageToggleCd = "تبديل لغة الواجهة",

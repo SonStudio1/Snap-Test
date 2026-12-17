@@ -4,13 +4,15 @@ import android.util.Base64
 import android.util.Log
 import com.example.BuildConfig
 import com.example.data.pdf.PdfDocumentInspector
+import com.example.data.pdf.PdfTextExtractor
+import com.example.domain.model.AppLanguage
 import com.example.domain.model.GeneratingStage
 import com.example.domain.model.LocalizedSnapException
 import com.example.domain.model.LocalizedText
-import com.example.domain.model.PdfDocumentInfo
 import com.example.domain.model.QuizGenerationResult
 import com.example.domain.model.QuizSettings
 import com.example.domain.model.StudyLanguage
+import com.example.domain.model.StudyMaterial
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -30,8 +32,9 @@ import java.util.concurrent.TimeUnit
 
 interface QuizGenerationRepository {
     suspend fun generateQuiz(
-        pdf: PdfDocumentInfo,
+        material: StudyMaterial,
         settings: QuizSettings,
+        appLanguage: AppLanguage = AppLanguage.ENGLISH,
         onStageChanged: (GeneratingStage) -> Unit = {},
     ): Result<QuizGenerationResult>
 }
@@ -51,23 +54,25 @@ class GeminiQuizGenerationRepository(
         private const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         const val MODEL_NAME = "gemini-3.5-flash-lite"
         private const val PRIMARY_TIMEOUT_MS = 35_000L
-        private const val RETRY_TIMEOUT_MS = 30_000L
+        private const val RETRY_TIMEOUT_MS = 32_000L
         private const val MAX_INLINE_PDF_BYTES = 10L * 1024L * 1024L
-        private const val MAX_TEXT_PROMPT_CHARS = 28_000
+        private const val MAX_TEXT_PROMPT_CHARS = 18_000
     }
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .retryOnConnectionFailure(true)
             .connectTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
             .readTimeout(40, TimeUnit.SECONDS)
             .callTimeout(45, TimeUnit.SECONDS)
             .build()
     }
 
     override suspend fun generateQuiz(
-        pdf: PdfDocumentInfo,
+        material: StudyMaterial,
         settings: QuizSettings,
+        appLanguage: AppLanguage,
         onStageChanged: (GeneratingStage) -> Unit,
     ): Result<QuizGenerationResult> = withContext(Dispatchers.IO) {
         val apiKey = apiKeyProvider().trim()
@@ -86,32 +91,52 @@ class GeminiQuizGenerationRepository(
             onStageChanged(GeneratingStage.READING_FILE)
             currentCoroutineContext().ensureActive()
 
-            val useExtractedTextOnly = pdf.hasRichExtractedText &&
-                (pdf.fileSizeBytes > MAX_INLINE_PDF_BYTES || (pdf.detectedLanguage == StudyLanguage.ENGLISH && pdf.extractedPreviewText.length >= 1200))
+            val pdfBytes: ByteArray? = when (material) {
+                is StudyMaterial.Pdf -> {
+                    val pdf = material.info
+                    val useExtractedTextOnly = pdf.hasRichExtractedText ||
+                        (pdf.fileSizeBytes > MAX_INLINE_PDF_BYTES && pdf.extractedPreviewText.length >= 250)
 
-            val pdfBytes: ByteArray? = if (!useExtractedTextOnly && pdf.fileSizeBytes <= MAX_INLINE_PDF_BYTES) {
-                pdfInspector.readPdfBytesForUpload(pdf.uriString)
-            } else {
-                null
-            }
+                    val bytes = if (!useExtractedTextOnly && pdf.fileSizeBytes <= MAX_INLINE_PDF_BYTES) {
+                        pdfInspector.readPdfBytesForUpload(pdf.uriString)
+                    } else {
+                        null
+                    }
 
-            if (pdfBytes == null && pdf.extractedPreviewText.length < 120) {
-                return@withContext Result.failure(
-                    LocalizedSnapException(
-                        LocalizedText(
-                            en = "Unable to extract enough readable content from this PDF. It may be scanned/image-only or too large to process on device.",
-                            ar = "تعذر استخراج محتوى مقروء كافٍ من ملف PDF هذا. قد يكون ممسوحاً ضوئياً (صور فقط) أو كبيراً جداً للمعالجة.",
+                    if (bytes == null && pdf.extractedPreviewText.length < 120) {
+                        return@withContext Result.failure(
+                            LocalizedSnapException(
+                                LocalizedText(
+                                    en = "Unable to extract enough readable content from this PDF. Try taking photos of the pages and picking them as images.",
+                                    ar = "تعذر استخراج محتوى مقروء كافٍ من ملف PDF هذا. جرّب التقاط صور للصفحات واختيارها كصور.",
+                                )
+                            )
                         )
-                    )
-                )
+                    }
+                    bytes
+                }
+                is StudyMaterial.Images -> {
+                    if (material.items.isEmpty()) {
+                        return@withContext Result.failure(
+                            LocalizedSnapException(
+                                LocalizedText(
+                                    en = "Please attach at least one study image before generating a quiz.",
+                                    ar = "يرجى إرفاق صورة دراسية واحدة على الأقل قبل إنشاء الاختبار.",
+                                )
+                            )
+                        )
+                    }
+                    null
+                }
             }
 
             onStageChanged(GeneratingStage.EXTRACTING_CONTENT)
             currentCoroutineContext().ensureActive()
 
             val requestJson = buildGeminiRequestBody(
-                pdf = pdf,
+                material = material,
                 settings = settings,
+                appLanguage = appLanguage,
                 pdfBytes = pdfBytes,
             )
 
@@ -131,8 +156,8 @@ class GeminiQuizGenerationRepository(
             Result.failure(
                 LocalizedSnapException(
                     LocalizedText(
-                        en = "Quiz generation timed out. Check your connection or try a smaller PDF / fewer questions, then tap Retry.",
-                        ar = "انتهت مهلة إنشاء الاختبار. تحقق من اتصالك أو جرّب ملفاً أصغر أو عدداً أقل من الأسئلة ثم اضغط إعادة المحاولة.",
+                        en = "Connection timed out. Please check your network or try fewer questions, then tap Retry.",
+                        ar = "انتهت مهلة الاتصال. يرجى التحقق من شبكة الإنترنت أو تقليل عدد الأسئلة ثم الضغط على إعادة المحاولة.",
                     )
                 )
             )
@@ -141,8 +166,8 @@ class GeminiQuizGenerationRepository(
             Result.failure(
                 LocalizedSnapException(
                     LocalizedText(
-                        en = "Network request timed out while reading your PDF. Please check your connection and tap Retry.",
-                        ar = "انتهت مهلة الاتصال أثناء قراءة الملف. يرجى التحقق من الإنترنت والضغط على إعادة المحاولة.",
+                        en = "Network request timed out on a slow connection. Your files are still ready — tap Retry.",
+                        ar = "انتهت مهلة الشبكة بسبب بطء الاتصال. ملفاتك ما زالت جاهزة — اضغط إعادة المحاولة.",
                     )
                 )
             )
@@ -156,8 +181,8 @@ class GeminiQuizGenerationRepository(
             Result.failure(
                 LocalizedSnapException(
                     LocalizedText(
-                        en = "Network connection failed while reaching Gemini AI. Please check your internet connection and tap Retry.",
-                        ar = "فشل الاتصال بالشبكة أثناء الوصول إلى Gemini AI. يرجى التحقق من الإنترنت ثم الضغط على إعادة المحاولة.",
+                        en = "Network connection error while reaching Gemini AI. Your selections are saved — tap Retry.",
+                        ar = "تعذر الاتصال بالإنترنت أثناء التواصل مع Gemini AI. اختياراتك محفوظة — اضغط إعادة المحاولة.",
                     )
                 )
             )
@@ -166,8 +191,9 @@ class GeminiQuizGenerationRepository(
             Result.failure(
                 LocalizedSnapException(
                     LocalizedText(
-                        en = e.localizedMessage ?: "Failed to generate quiz from your PDF. Please tap Retry.",
-                        ar = e.localizedMessage ?: "تعذر إنشاء الاختبار من ملف PDF. يرجى الضغط على إعادة المحاولة.",
+                        en = e.localizedMessage?.takeIf { it.isNotBlank() }
+                            ?: "Failed to generate quiz from your study material. Please tap Retry.",
+                        ar = "تعذر إنشاء الاختبار من المحتوى الدراسي. يرجى الضغط على إعادة المحاولة.",
                     )
                 )
             )
@@ -196,6 +222,9 @@ class GeminiQuizGenerationRepository(
         } catch (e: SocketTimeoutException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "$MODEL_NAME hit socket timeout; retrying once with $MODEL_NAME")
+        } catch (e: IOException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "$MODEL_NAME hit transient I/O error; retrying once with $MODEL_NAME", e)
         }
 
         return withTimeout(RETRY_TIMEOUT_MS) {
@@ -269,65 +298,98 @@ class GeminiQuizGenerationRepository(
     }
 
     internal fun buildGeminiRequestBody(
-        pdf: PdfDocumentInfo,
+        material: StudyMaterial,
         settings: QuizSettings,
-        pdfBytes: ByteArray?,
+        appLanguage: AppLanguage = AppLanguage.ENGLISH,
+        pdfBytes: ByteArray? = null,
     ): String {
         val typesList = settings.selectedTypes.joinToString(", ") { it.name }
         val focusClause = if (settings.topicFocus.isNotBlank()) {
-            "Focus strictly on this topic or chapter if present in the material: \"${settings.topicFocus}\"."
+            "Focus strictly on this topic/chapter if present in the material: \"${settings.topicFocus}\"."
         } else {
-            "Cover the most important concepts, definitions, and facts across the material."
+            "Cover the core subject-matter concepts, definitions, rules, events, dates, figures, causes/effects, and comparisons."
         }
 
-        val languageHintClause = when (pdf.detectedLanguage) {
-            StudyLanguage.ARABIC ->
-                "Detected hint: The study material is likely Arabic. Verify from the document and if Arabic, generate 100% of every field in Arabic."
-            StudyLanguage.ENGLISH ->
-                "Detected hint: The study material is likely English. Verify from the document and generate in the document's exact language (Arabic if Arabic, English if English)."
-            StudyLanguage.AUTO ->
-                "Detect the primary language of the document carefully (Arabic or English) and generate 100% of the quiz in that exact language."
+        val strictArabicRequired = appLanguage == AppLanguage.ARABIC ||
+            material.detectedLanguage == StudyLanguage.ARABIC
+
+        val languagePolicy = if (strictArabicRequired) {
+            """
+            STRICT ARABIC OUTPUT POLICY (NON-NEGOTIABLE):
+            - Arabic UI mode or Arabic study material is active.
+            - You MUST write 100% of EVERY field ("prompt", every entry in "options", "correctAnswer", "acceptedKeywords", "explanation", "sourceNote", and "errorReason") strictly in natural, clear Arabic (العربية الفصحى المبسطة). NEVER write English sentences or English options.
+            - Set "detectedLanguage" to "Arabic".
+            - For TRUE_FALSE questions, "options" MUST be ["صحيح", "خطأ"] and "correctAnswer" MUST be "صحيح" or "خطأ".
+            """.trimIndent()
+        } else {
+            """
+            STRICT LANGUAGE MATCHING POLICY:
+            - Inspect the uploaded PDF or images carefully for language.
+            - If the study material contains Arabic text (or is predominantly Arabic), write 100% of EVERY field ("prompt", "options", "correctAnswer", "acceptedKeywords", "explanation", "sourceNote", "errorReason") strictly in natural, clear Arabic (never English), set "detectedLanguage" to "Arabic", and set TRUE_FALSE options to ["صحيح", "خطأ"].
+            - Otherwise write 100% of EVERY field in clear English, set "detectedLanguage" to "English", and set TRUE_FALSE options to ["True", "False"].
+            """.trimIndent()
         }
 
         val systemText = """
-            You are Snap Test, a precise educational quiz generator for students.
-            STRICT RULES:
-            1. Ground EVERY question, option, correctAnswer, and explanation strictly in facts explicitly present in the provided PDF study material. NEVER invent facts, citations, or outside trivia.
-            2. LANGUAGE MATCHING (CRITICAL): Automatically detect the language of the study material (Arabic or English).
-               - If the study material is in Arabic (or predominantly Arabic), you MUST write ALL questions, ALL options, correctAnswer, acceptedKeywords, explanation, and sourceNote completely in Arabic. For TRUE_FALSE questions in Arabic, options MUST be ["صحيح", "خطأ"] and correctAnswer MUST be "صحيح" or "خطأ".
-               - If the study material is in English, write ALL fields completely in English. For TRUE_FALSE questions in English, options MUST be ["True", "False"] and correctAnswer MUST be "True" or "False".
-               - Set "detectedLanguage" to "Arabic" or "English".
-            3. If the PDF is blank, unreadable, scanned image without decipherable text, or has no usable study content, set "insufficientContent" to true and explain why concisely in "errorReason".
-            4. For MULTIPLE_CHOICE, provide exactly 4 distinct options where 1 matches correctAnswer verbatim.
-            5. For SHORT_ANSWER, provide a concise correctAnswer plus 2-5 acceptedKeywords in the same language.
+            You are Snap Test, a focused educational study-quiz generator.
+            CORE ACCURACY & ANTI-TRIVIALITY RULES:
+            1. STRICT SUBJECT-MATTER ONLY: Ground EVERY question strictly in educational concepts present in the uploaded PDF or images.
+            2. FORBIDDEN TRIVIAL QUESTIONS: NEVER generate questions about URLs, websites, e-learning links, QR codes, page numbers, book/file titles, author/publisher names, copyright notices, forewords, font size/clarity, layout/formatting, or file metadata.
+            3. SHORT EXCERPTS STILL PRODUCE REAL QUESTIONS: Even if the upload is a single short page, slide, or small photo excerpt, extract meaningful subject-matter questions (definitions, rules, formulas, historical/scientific events, dates, key figures, causes/effects, comparisons). Only set "insufficientContent" to true if the file/images are completely blank or unreadable blur with zero educational content.
+            4. HELPFUL STUDY EXPLANATIONS: For every question, write a concise 1-2 sentence "explanation" explaining WHY the answer is right and clarifying the underlying concept so it genuinely helps the student study. Put a brief topic/concept tag (never a page number or URL) in "sourceNote".
+            5. QUESTION FORMATS:
+               - MULTIPLE_CHOICE: exactly 4 distinct options where 1 matches "correctAnswer" verbatim.
+               - SHORT_ANSWER: concise "correctAnswer" plus 2-5 "acceptedKeywords" in the exact same language.
+            $languagePolicy
         """.trimIndent()
 
+        val sourceDescription = when (material) {
+            is StudyMaterial.Pdf -> "\"${material.info.fileName}\" (${material.info.pageCount} pages)"
+            is StudyMaterial.Images -> "${material.items.size} study image(s)"
+        }
+
         val userInstruction = """
-            Create a ${settings.difficulty.label} quiz with exactly ${settings.questionCount} questions from "${pdf.fileName}" (${pdf.pageCount} pages).
-            Allowed question types (distribute across these): $typesList.
+            Create a ${settings.difficulty.label} study quiz with ${settings.questionCount} meaningful subject-matter questions from $sourceDescription.
+            Allowed types (distribute across these): $typesList.
             $focusClause
-            $languageHintClause
         """.trimIndent()
 
         val userParts = JSONArray()
-        if (pdfBytes != null) {
-            userParts.put(
-                JSONObject().put(
-                    "inline_data",
-                    JSONObject()
-                        .put("mime_type", "application/pdf")
-                        .put("data", Base64.encodeToString(pdfBytes, Base64.NO_WRAP))
-                )
-            )
-            userParts.put(JSONObject().put("text", userInstruction))
-        } else {
-            val boundedText = pdf.extractedPreviewText.take(MAX_TEXT_PROMPT_CHARS)
-            userParts.put(
-                JSONObject().put(
-                    "text",
-                    "$userInstruction\n\n--- EXTRACTED PDF STUDY CONTENT ---\n$boundedText"
-                )
-            )
+        when (material) {
+            is StudyMaterial.Pdf -> {
+                if (pdfBytes != null) {
+                    userParts.put(
+                        JSONObject().put(
+                            "inline_data",
+                            JSONObject()
+                                .put("mime_type", "application/pdf")
+                                .put("data", Base64.encodeToString(pdfBytes, Base64.NO_WRAP))
+                        )
+                    )
+                    userParts.put(JSONObject().put("text", userInstruction))
+                } else {
+                    val boundedText = material.info.extractedPreviewText.take(MAX_TEXT_PROMPT_CHARS)
+                    userParts.put(
+                        JSONObject().put(
+                            "text",
+                            "$userInstruction\n\n--- STUDY CONTENT ---\n$boundedText"
+                        )
+                    )
+                }
+            }
+            is StudyMaterial.Images -> {
+                material.items.forEach { img ->
+                    userParts.put(
+                        JSONObject().put(
+                            "inline_data",
+                            JSONObject()
+                                .put("mime_type", "image/jpeg")
+                                .put("data", Base64.encodeToString(img.compressedBytes, Base64.NO_WRAP))
+                        )
+                    )
+                }
+                userParts.put(JSONObject().put("text", userInstruction))
+            }
         }
 
         val responseSchema = JSONObject()
@@ -404,19 +466,23 @@ class GeminiQuizGenerationRepository(
     }
 
     private fun mapHttpError(statusCode: Int, serverMessage: String): LocalizedText {
-        val detail = serverMessage.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        val enDetail = serverMessage.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        val arDetail = serverMessage
+            .takeIf { it.isNotBlank() && it.any(PdfTextExtractor::isArabicChar) }
+            ?.let { " ($it)" }
+            .orEmpty()
         return when (statusCode) {
             400 -> LocalizedText(
-                en = "Gemini could not process this PDF request$detail. Try a smaller or text-based PDF.",
-                ar = "تعذر على Gemini معالجة طلب ملف PDF هذا$detail. جرّب ملفاً أصغر أو ملفاً نصياً.",
+                en = "Gemini could not process this request$enDetail. Try fewer images or a text-based PDF.",
+                ar = "تعذر على Gemini معالجة هذا الطلب$arDetail. جرّب صوراً أقل أو ملف PDF نصياً.",
             )
             401, 403 -> LocalizedText(
                 en = "Gemini API key is invalid or unauthorized. Please verify GEMINI_API_KEY in AI Studio Secrets and rebuild.",
                 ar = "مفتاح Gemini API غير صالح أو غير مصرح به. يرجى التحقق من GEMINI_API_KEY في AI Studio Secrets وإعادة البناء.",
             )
             413 -> LocalizedText(
-                en = "This PDF is too large for a single AI request. Please split it into smaller chapters (under 10 MB).",
-                ar = "ملف PDF هذا كبير جداً لطلب واحد. يرجى تقسيمه إلى فصول أصغر (أقل من 10 ميجابايت).",
+                en = "Your uploaded study files are too large for a single AI request. Try fewer photos or a smaller PDF.",
+                ar = "حجم الملفات الدراسية المرفوعة كبير جداً لطلب واحد. جرّب عدداً أقل من الصور أو ملف PDF أصغر.",
             )
             429 -> LocalizedText(
                 en = "Gemini API rate limit reached. Please wait a few seconds and tap Retry.",
@@ -427,8 +493,8 @@ class GeminiQuizGenerationRepository(
                 ar = "خدمة Gemini AI مشغولة مؤقتاً. يرجى الضغط على إعادة المحاولة بعد لحظات.",
             )
             else -> LocalizedText(
-                en = "Gemini AI request failed (HTTP $statusCode)$detail. Please tap Retry.",
-                ar = "فشل طلب Gemini AI (HTTP $statusCode)$detail. يرجى الضغط على إعادة المحاولة.",
+                en = "Gemini AI request failed (HTTP $statusCode)$enDetail. Please tap Retry.",
+                ar = "فشل طلب Gemini AI (رمز $statusCode)$arDetail. يرجى الضغط على إعادة المحاولة.",
             )
         }
     }
