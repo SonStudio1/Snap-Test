@@ -62,6 +62,7 @@ import com.example.domain.model.DifficultyLevel
 import com.example.domain.model.PdfDocumentInfo
 import com.example.domain.model.QuestionType
 import com.example.domain.model.QuizSettings
+import com.example.domain.model.StudyLanguage
 import com.example.ui.SnapTestScreenState
 import com.example.ui.components.ResponsiveScreenContainer
 import com.example.ui.components.SessionWipedBanner
@@ -109,7 +110,6 @@ fun SetupScreen(
                 SessionWipedBanner(onDismiss = onDismissWipedBanner)
             }
 
-            // Step 1: PDF Upload & Validation
             PdfUploadCard(
                 selectedPdf = state.selectedPdf,
                 isInspecting = state.isInspectingPdf,
@@ -118,7 +118,6 @@ fun SetupScreen(
                 onClearPdf = onClearPdf,
             )
 
-            // Step 2: Quiz Settings
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,
@@ -134,7 +133,6 @@ fun SetupScreen(
                         label = stringResource(R.string.quiz_settings_title),
                     )
 
-                    // Number of questions
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "${stringResource(R.string.question_count_label)} (${state.settings.questionCount})",
@@ -180,7 +178,6 @@ fun SetupScreen(
                         }
                     }
 
-                    // Difficulty
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = stringResource(R.string.difficulty_label),
@@ -203,7 +200,6 @@ fun SetupScreen(
                         }
                     }
 
-                    // Question types
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = stringResource(R.string.question_types_label),
@@ -225,7 +221,6 @@ fun SetupScreen(
                         }
                     }
 
-                    // Optional topic / chapter focus
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = stringResource(R.string.topic_focus_label),
@@ -257,10 +252,11 @@ fun SetupScreen(
                 }
             }
 
-            // Generation error state with retry
             if (!state.generationErrorMessage.isNullOrBlank()) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("generation_error_banner"),
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.errorContainer,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
@@ -285,6 +281,7 @@ fun SetupScreen(
                         OutlinedButton(
                             onClick = onStartQuiz,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("retry_generation_button"),
                         ) {
                             Text(stringResource(R.string.retry_button))
                         }
@@ -292,7 +289,6 @@ fun SetupScreen(
                 }
             }
 
-            // Primary Start Quiz CTA
             val canStart = state.selectedPdf != null && !state.isInspectingPdf
             Button(
                 onClick = onStartQuiz,
@@ -325,7 +321,6 @@ fun SetupScreen(
                 )
             }
 
-            // Ephemeral privacy guarantee footer
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -405,7 +400,7 @@ private fun PdfUploadCard(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Validating PDF file…",
+                            text = "Reading & validating PDF…",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -413,6 +408,12 @@ private fun PdfUploadCard(
                 }
 
                 selectedPdf != null -> {
+                    val languageTag = when (selectedPdf.detectedLanguage) {
+                        StudyLanguage.ARABIC -> "Arabic"
+                        StudyLanguage.ENGLISH -> "English"
+                        StudyLanguage.AUTO -> "Auto-detect"
+                    }
+
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
@@ -446,7 +447,7 @@ private fun PdfUploadCard(
                                 )
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(
-                                    text = "${selectedPdf.formattedSize} · ${selectedPdf.pageCount} ${if (selectedPdf.pageCount == 1) "page" else "pages"}",
+                                    text = "${selectedPdf.formattedSize} · ${selectedPdf.pageCount} ${if (selectedPdf.pageCount == 1) "page" else "pages"} · $languageTag",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

@@ -4,23 +4,27 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ai.GeminiQuizGenerationRepository
 import com.example.data.ai.QuizGenerationRepository
-import com.example.data.ai.SampleQuizGenerationRepository
 import com.example.data.pdf.PdfDocumentInspector
 import com.example.data.pdf.PdfValidationResult
 import com.example.domain.QuizGrader
 import com.example.domain.model.DifficultyLevel
+import com.example.domain.model.GeneratingStage
 import com.example.domain.model.PdfDocumentInfo
 import com.example.domain.model.QuestionType
 import com.example.domain.model.QuizQuestion
 import com.example.domain.model.QuizSettings
+import com.example.domain.model.StudyLanguage
 import com.example.domain.model.UserAnswerRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlin.math.roundToInt
 
 sealed interface SnapTestScreenState {
@@ -37,6 +41,7 @@ sealed interface SnapTestScreenState {
     data class Generating(
         val pdf: PdfDocumentInfo,
         val settings: QuizSettings,
+        val stage: GeneratingStage = GeneratingStage.READING_FILE,
     ) : SnapTestScreenState
 
     data class InQuiz(
@@ -46,8 +51,7 @@ sealed interface SnapTestScreenState {
         val draftAnswer: String = "",
         val submittedRecord: UserAnswerRecord? = null,
         val completedRecords: List<UserAnswerRecord> = emptyList(),
-        val isSampleMode: Boolean = false,
-        val noticeMessage: String? = null,
+        val detectedLanguage: StudyLanguage = StudyLanguage.AUTO,
         val showExitConfirmation: Boolean = false,
     ) : SnapTestScreenState {
         val currentQuestion: QuizQuestion get() = questions[currentIndex]
@@ -62,16 +66,19 @@ sealed interface SnapTestScreenState {
         val correctCount: Int,
         val totalCount: Int,
         val percentageScore: Int,
-        val isSampleMode: Boolean = false,
-        val noticeMessage: String? = null,
+        val detectedLanguage: StudyLanguage = StudyLanguage.AUTO,
     ) : SnapTestScreenState
 }
 
 class SnapTestViewModel @JvmOverloads constructor(
     application: Application,
-    private val repository: QuizGenerationRepository = SampleQuizGenerationRepository(),
     private val pdfInspector: PdfDocumentInspector = PdfDocumentInspector(application),
+    private val repository: QuizGenerationRepository = GeminiQuizGenerationRepository(pdfInspector),
 ) : AndroidViewModel(application) {
+
+    companion object {
+        private const val OVERALL_GENERATION_TIMEOUT_MS = 70_000L
+    }
 
     private val _uiState = MutableStateFlow<SnapTestScreenState>(SnapTestScreenState.Setup())
     val uiState: StateFlow<SnapTestScreenState> = _uiState.asStateFlow()
@@ -94,7 +101,7 @@ class SnapTestViewModel @JvmOverloads constructor(
 
         pdfInspectionJob = viewModelScope.launch {
             try {
-                when (val result = pdfInspector.inspect(uri)) {
+                when (val result = withTimeout(15_000L) { pdfInspector.inspect(uri) }) {
                     is PdfValidationResult.Valid -> {
                         val latest = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
                         _uiState.value = latest.copy(
@@ -114,6 +121,13 @@ class SnapTestViewModel @JvmOverloads constructor(
                         )
                     }
                 }
+            } catch (e: TimeoutCancellationException) {
+                val latest = (_uiState.value as? SnapTestScreenState.Setup) ?: SnapTestScreenState.Setup()
+                _uiState.value = latest.copy(
+                    selectedPdf = null,
+                    isInspectingPdf = false,
+                    pdfErrorMessage = "Reading this PDF took too long. Please try a smaller or less complex PDF.",
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -214,7 +228,6 @@ class SnapTestViewModel @JvmOverloads constructor(
         }
         if (setup.isInspectingPdf) return
 
-        // Normalize custom count into safe bounds before generating
         val safeCount = (setup.customCountText.toIntOrNull() ?: setup.settings.questionCount)
             .coerceIn(QuizSettings.MIN_QUESTIONS, QuizSettings.MAX_QUESTIONS)
         val normalizedSettings = setup.settings.copy(
@@ -226,25 +239,36 @@ class SnapTestViewModel @JvmOverloads constructor(
         _uiState.value = SnapTestScreenState.Generating(
             pdf = pdf,
             settings = normalizedSettings,
+            stage = GeneratingStage.READING_FILE,
         )
 
         generationJob = viewModelScope.launch {
             try {
-                val result = repository.generateQuiz(pdf, normalizedSettings)
+                val result = withTimeout(OVERALL_GENERATION_TIMEOUT_MS) {
+                    repository.generateQuiz(
+                        pdf = pdf,
+                        settings = normalizedSettings,
+                        onStageChanged = { stage ->
+                            val current = _uiState.value as? SnapTestScreenState.Generating
+                            if (current != null) {
+                                _uiState.value = current.copy(stage = stage)
+                            }
+                        },
+                    )
+                }
                 result.fold(
                     onSuccess = { generated ->
                         if (generated.questions.isEmpty()) {
                             _uiState.value = setup.copy(
                                 settings = normalizedSettings,
-                                generationErrorMessage = "No questions could be generated from this PDF. Try adjusting your topic focus or question count.",
+                                generationErrorMessage = "No questions could be generated from this PDF. Try adjusting your topic focus or file.",
                             )
                         } else {
                             _uiState.value = SnapTestScreenState.InQuiz(
                                 pdfFileName = pdf.fileName,
                                 questions = generated.questions,
                                 currentIndex = 0,
-                                isSampleMode = generated.isSampleMode,
-                                noticeMessage = generated.noticeMessage,
+                                detectedLanguage = generated.detectedLanguage,
                             )
                         }
                     },
@@ -252,9 +276,14 @@ class SnapTestViewModel @JvmOverloads constructor(
                         _uiState.value = setup.copy(
                             settings = normalizedSettings,
                             generationErrorMessage = error.localizedMessage
-                                ?: "Failed to generate quiz questions. Please try again.",
+                                ?: "Failed to generate quiz questions. Please tap Retry.",
                         )
                     },
+                )
+            } catch (_: TimeoutCancellationException) {
+                _uiState.value = setup.copy(
+                    settings = normalizedSettings,
+                    generationErrorMessage = "Quiz generation timed out after 70 seconds. Try a smaller PDF or fewer questions, then tap Retry.",
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -262,7 +291,7 @@ class SnapTestViewModel @JvmOverloads constructor(
                 _uiState.value = setup.copy(
                     settings = normalizedSettings,
                     generationErrorMessage = e.localizedMessage
-                        ?: "Unexpected error while generating your quiz. Please retry.",
+                        ?: "Unexpected error while generating your quiz. Please tap Retry.",
                 )
             }
         }
@@ -316,8 +345,7 @@ class SnapTestViewModel @JvmOverloads constructor(
                 correctCount = correct,
                 totalCount = quiz.completedRecords.size,
                 percentageScore = percentage,
-                isSampleMode = quiz.isSampleMode,
-                noticeMessage = quiz.noticeMessage,
+                detectedLanguage = quiz.detectedLanguage,
             )
         } else {
             _uiState.value = quiz.copy(
@@ -338,10 +366,6 @@ class SnapTestViewModel @JvmOverloads constructor(
         _uiState.value = quiz.copy(showExitConfirmation = false)
     }
 
-    /**
-     * Deterministic ephemeral cleanup: wipes all PDF references, generated questions,
-     * user answers, scores, and any temporary cache files, resetting to a clean Setup state.
-     */
     fun wipeSessionAndReset(showWipedConfirmation: Boolean = true) {
         pdfInspectionJob?.cancel()
         generationJob?.cancel()

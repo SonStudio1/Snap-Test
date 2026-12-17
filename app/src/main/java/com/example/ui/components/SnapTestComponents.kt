@@ -22,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoDelete
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,21 +29,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ui.theme.SnapNoticeAmber
-import com.example.ui.theme.SnapNoticeAmberContainer
-import com.example.ui.theme.SnapOnNoticeAmberContainer
 import com.example.ui.theme.SnapPrimary
 import com.example.ui.theme.SnapSecondary
 
@@ -103,16 +105,19 @@ fun SnapTestBrandHeader(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Force LTR on brand wordmark so "Snap Test" never flips to "Test Snap" in RTL locales
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    val primaryColor = MaterialTheme.colorScheme.primary
                     Text(
-                        text = "Snap ",
+                        text = buildAnnotatedString {
+                            append("Snap ")
+                            withStyle(SpanStyle(color = primaryColor)) {
+                                append("Test")
+                            }
+                        },
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = "Test",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -136,47 +141,6 @@ fun SnapTestBrandHeader(
         if (trailingAction != null) {
             Spacer(modifier = Modifier.width(8.dp))
             trailingAction()
-        }
-    }
-}
-
-@Composable
-fun SampleModeNoticeBanner(
-    message: String?,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = SnapNoticeAmberContainer,
-        border = BorderStroke(1.dp, SnapNoticeAmber.copy(alpha = 0.45f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Info,
-                contentDescription = null,
-                tint = SnapNoticeAmber,
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = stringResource(R.string.ai_firebase_notice_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = SnapOnNoticeAmberContainer,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = message ?: stringResource(R.string.ai_firebase_notice_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SnapOnNoticeAmberContainer.copy(alpha = 0.9f),
-                )
-            }
         }
     }
 }

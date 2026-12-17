@@ -15,6 +15,18 @@ enum class QuestionType(val label: String, val shortLabel: String) {
     SHORT_ANSWER("Short Answer", "Concept"),
 }
 
+enum class StudyLanguage(val label: String) {
+    ARABIC("Arabic"),
+    ENGLISH("English"),
+    AUTO("Auto"),
+}
+
+enum class GeneratingStage(val stepNumber: Int, val label: String) {
+    READING_FILE(1, "Reading PDF file…"),
+    EXTRACTING_CONTENT(2, "Extracting study content…"),
+    GENERATING_QUESTIONS(3, "Generating grounded questions…"),
+}
+
 data class QuizSettings(
     val questionCount: Int = 5,
     val difficulty: DifficultyLevel = DifficultyLevel.MEDIUM,
@@ -38,9 +50,13 @@ data class PdfDocumentInfo(
     val pageCount: Int,
     val extractedPreviewText: String,
     val hasSelectableText: Boolean,
+    val detectedLanguage: StudyLanguage = StudyLanguage.AUTO,
 ) {
     val formattedSize: String
         get() = formatByteSize(fileSizeBytes)
+
+    val hasRichExtractedText: Boolean
+        get() = extractedPreviewText.length >= 350
 }
 
 fun formatByteSize(bytes: Long): String {
@@ -61,7 +77,6 @@ data class QuizQuestion(
     val acceptedKeywords: List<String> = emptyList(),
     val explanation: String,
     val sourceNote: String = "",
-    val isSample: Boolean = false,
 )
 
 data class UserAnswerRecord(
@@ -72,6 +87,5 @@ data class UserAnswerRecord(
 
 data class QuizGenerationResult(
     val questions: List<QuizQuestion>,
-    val isSampleMode: Boolean,
-    val noticeMessage: String? = null,
+    val detectedLanguage: StudyLanguage = StudyLanguage.AUTO,
 )
