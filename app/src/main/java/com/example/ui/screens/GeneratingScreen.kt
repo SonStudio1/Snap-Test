@@ -33,25 +33,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.domain.model.GeneratingStage
 import com.example.ui.SnapTestScreenState
 import com.example.ui.components.ResponsiveScreenContainer
 import com.example.ui.components.SnapTestBrandHeader
+import com.example.ui.localization.LocalSnapStrings
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GeneratingScreen(
     state: SnapTestScreenState.Generating,
+    onToggleLanguage: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onCancel)
+    val strings = LocalSnapStrings.current
 
     ResponsiveScreenContainer(modifier = modifier.fillMaxSize()) {
         Column(
@@ -62,7 +63,7 @@ fun GeneratingScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            SnapTestBrandHeader()
+            SnapTestBrandHeader(onToggleLanguage = onToggleLanguage)
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -88,14 +89,14 @@ fun GeneratingScreen(
                     }
 
                     Text(
-                        text = state.stage.label,
+                        text = strings.stageLabel(state.stage),
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
                     )
 
                     Text(
-                        text = stringResource(R.string.generating_subtitle),
+                        text = strings.generatingSubtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -111,7 +112,6 @@ fun GeneratingScreen(
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     )
 
-                    // Step-by-step live stage checklist
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
@@ -146,7 +146,7 @@ fun GeneratingScreen(
                                     }
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(
-                                        text = "${step.stepNumber}. ${step.label}",
+                                        text = "${step.stepNumber}. ${strings.stageLabel(step)}",
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
                                         ),
@@ -166,10 +166,10 @@ fun GeneratingScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         MetaChip(state.pdf.fileName)
-                        MetaChip("${state.settings.questionCount} questions")
-                        MetaChip(state.settings.difficulty.label)
+                        MetaChip(strings.questionsCountChip(state.settings.questionCount))
+                        MetaChip(strings.difficultyLabel(state.settings.difficulty))
                         if (state.settings.topicFocus.isNotBlank()) {
-                            MetaChip("Focus: ${state.settings.topicFocus}")
+                            MetaChip(strings.focusChip(state.settings.topicFocus))
                         }
                     }
 
@@ -182,7 +182,7 @@ fun GeneratingScreen(
                             .height(48.dp)
                             .testTag("cancel_generation_button"),
                     ) {
-                        Text(stringResource(R.string.cancel_generation_button))
+                        Text(strings.cancelButton)
                     }
                 }
             }

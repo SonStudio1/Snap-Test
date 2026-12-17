@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoDelete
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,8 +38,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.localization.LocalSnapStrings
 import com.example.ui.theme.SnapPrimary
 import com.example.ui.theme.SnapSecondary
 
@@ -72,9 +74,11 @@ fun ResponsiveScreenContainer(
 
 @Composable
 fun SnapTestBrandHeader(
+    onToggleLanguage: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
+    val strings = LocalSnapStrings.current
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -98,14 +102,14 @@ fun SnapTestBrandHeader(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_snap_test_mark),
-                    contentDescription = stringResource(R.string.cd_brand_logo),
+                    contentDescription = strings.cdBrandLogo,
                     modifier = Modifier.size(38.dp),
                     contentScale = ContentScale.Fit,
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column {
-                // Force LTR on brand wordmark so "Snap Test" never flips to "Test Snap" in RTL locales
+                // Keep "Snap Test" strictly LTR even when the rest of the screen switches to RTL Arabic
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     val primaryColor = MaterialTheme.colorScheme.primary
                     Text(
@@ -129,7 +133,7 @@ fun SnapTestBrandHeader(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = stringResource(R.string.zero_login_badge),
+                        text = strings.zeroLoginBadge,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -137,6 +141,14 @@ fun SnapTestBrandHeader(
                     )
                 }
             }
+        }
+        if (onToggleLanguage != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            LanguageToggleChip(
+                label = strings.language.toggleLabel,
+                contentDescription = strings.languageToggleCd,
+                onClick = onToggleLanguage,
+            )
         }
         if (trailingAction != null) {
             Spacer(modifier = Modifier.width(8.dp))
@@ -146,10 +158,48 @@ fun SnapTestBrandHeader(
 }
 
 @Composable
+fun LanguageToggleChip(
+    label: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag("language_toggle_button"),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Language,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
 fun SessionWipedBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalSnapStrings.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -168,7 +218,7 @@ fun SessionWipedBanner(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = stringResource(R.string.session_wiped_banner),
+                text = strings.sessionWipedBanner,
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                 modifier = Modifier.weight(1f),
@@ -176,7 +226,7 @@ fun SessionWipedBanner(
             IconButton(onClick = onDismiss) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Dismiss notification",
+                    contentDescription = strings.dismissCd,
                     tint = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier.size(18.dp),
                 )

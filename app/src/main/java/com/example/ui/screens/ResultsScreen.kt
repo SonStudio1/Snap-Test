@@ -33,34 +33,30 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.example.R
-import com.example.data.pdf.PdfTextExtractor
-import com.example.domain.model.StudyLanguage
 import com.example.domain.model.UserAnswerRecord
 import com.example.ui.SnapTestScreenState
 import com.example.ui.components.ResponsiveScreenContainer
 import com.example.ui.components.SnapTestBrandHeader
+import com.example.ui.localization.LocalSnapStrings
 
 @Composable
 fun ResultsScreen(
     state: SnapTestScreenState.Results,
+    onToggleLanguage: () -> Unit,
     onFinishAndWipe: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onFinishAndWipe)
+    val strings = LocalSnapStrings.current
 
     ResponsiveScreenContainer(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -72,7 +68,7 @@ fun ResultsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                SnapTestBrandHeader()
+                SnapTestBrandHeader(onToggleLanguage = onToggleLanguage)
             }
 
             item {
@@ -104,7 +100,7 @@ fun ResultsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = stringResource(R.string.privacy_wipe_notice),
+                                text = strings.privacyWipeNotice,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -129,7 +125,7 @@ fun ResultsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = stringResource(R.string.finish_and_wipe_button),
+                                text = strings.finishAndWipeButton,
                                 style = MaterialTheme.typography.titleMedium,
                             )
                         }
@@ -148,7 +144,7 @@ fun ResultsScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.new_quiz_clear_button))
+                            Text(strings.newQuizClearButton)
                         }
                     }
                 }
@@ -156,7 +152,7 @@ fun ResultsScreen(
 
             item {
                 Text(
-                    text = stringResource(R.string.results_breakdown_title),
+                    text = strings.resultsBreakdownTitle,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.padding(top = 4.dp),
@@ -167,12 +163,9 @@ fun ResultsScreen(
                 items = state.records,
                 key = { index, record -> "${record.question.id}_$index" },
             ) { index, record ->
-                val isArabic = state.detectedLanguage == StudyLanguage.ARABIC ||
-                    record.question.prompt.any(PdfTextExtractor::isArabicChar)
                 QuestionReviewCard(
                     number = index + 1,
                     record = record,
-                    isArabic = isArabic,
                 )
             }
 
@@ -190,16 +183,10 @@ private fun ScoreHeroCard(
     totalCount: Int,
     percentage: Int,
 ) {
+    val strings = LocalSnapStrings.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-
-    val summaryMessage = when {
-        percentage >= 90 -> "Crushed it! Sharp recall."
-        percentage >= 75 -> "Strong run! Almost locked in."
-        percentage >= 50 -> "Solid progress — review the misses below."
-        else -> "Good warm-up — check the explanations below."
-    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -246,17 +233,17 @@ private fun ScoreHeroCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.results_title),
+                    text = strings.resultsTitle,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "$correctCount / $totalCount correct",
+                    text = strings.scoreFraction(correctCount, totalCount),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = summaryMessage,
+                    text = strings.scoreSummary(percentage),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -276,8 +263,8 @@ private fun ScoreHeroCard(
 private fun QuestionReviewCard(
     number: Int,
     record: UserAnswerRecord,
-    isArabic: Boolean,
 ) {
+    val strings = LocalSnapStrings.current
     val isRight = record.isCorrect
     val statusColor = if (isRight) {
         MaterialTheme.colorScheme.tertiary
@@ -295,91 +282,81 @@ private fun QuestionReviewCard(
         MaterialTheme.colorScheme.onErrorContainer
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.38f)),
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.38f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Text(
+                    text = "Q$number · ${strings.questionTypeShortLabel(record.question.type)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = statusContainer,
                 ) {
-                    Text(
-                        text = "Q$number · ${record.question.type.shortLabel}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = statusContainer,
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = if (isRight) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
-                                contentDescription = if (isRight) {
-                                    stringResource(R.string.cd_correct_answer)
-                                } else {
-                                    stringResource(R.string.cd_wrong_answer)
-                                },
-                                tint = statusColor,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isRight) {
-                                    if (isArabic) "صحيح" else "Right"
-                                } else {
-                                    if (isArabic) "خطأ" else "Wrong"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = statusOnContainer,
-                            )
-                        }
+                        Icon(
+                            imageVector = if (isRight) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
+                            contentDescription = if (isRight) strings.cdCorrectAnswer else strings.cdWrongAnswer,
+                            tint = statusColor,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isRight) strings.rightBadge else strings.wrongBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusOnContainer,
+                        )
                     }
                 }
+            }
 
+            Text(
+                text = record.question.prompt,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            Text(
+                text = "${strings.yourAnswerPrefix} ${record.userAnswer}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = statusColor,
+            )
+
+            if (!isRight) {
                 Text(
-                    text = record.question.prompt,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = "${strings.correctAnswerPrefix} ${record.question.correctAnswer}",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.tertiary,
                 )
+            }
 
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
                 Text(
-                    text = if (isArabic) "إجابتك: ${record.userAnswer}" else "Your answer: ${record.userAnswer}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = statusColor,
+                    text = record.question.explanation,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(10.dp),
                 )
-
-                if (!isRight) {
-                    Text(
-                        text = if (isArabic) "الإجابة الصحيحة: ${record.question.correctAnswer}" else "Correct answer: ${record.question.correctAnswer}",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.tertiary,
-                    )
-                }
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Text(
-                        text = record.question.explanation,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(10.dp),
-                    )
-                }
             }
         }
     }

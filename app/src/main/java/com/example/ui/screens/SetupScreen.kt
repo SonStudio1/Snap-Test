@@ -53,27 +53,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.domain.model.DifficultyLevel
 import com.example.domain.model.PdfDocumentInfo
 import com.example.domain.model.QuestionType
 import com.example.domain.model.QuizSettings
-import com.example.domain.model.StudyLanguage
 import com.example.ui.SnapTestScreenState
 import com.example.ui.components.ResponsiveScreenContainer
 import com.example.ui.components.SessionWipedBanner
 import com.example.ui.components.SnapSelectablePill
 import com.example.ui.components.SnapStepBadge
 import com.example.ui.components.SnapTestBrandHeader
+import com.example.ui.localization.LocalSnapStrings
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SetupScreen(
     state: SnapTestScreenState.Setup,
+    onToggleLanguage: () -> Unit,
     onPickPdf: () -> Unit,
     onClearPdf: () -> Unit,
     onSelectPresetCount: (Int) -> Unit,
@@ -85,6 +84,7 @@ fun SetupScreen(
     onStartQuiz: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalSnapStrings.current
     val scrollState = rememberScrollState()
 
     ResponsiveScreenContainer(modifier = modifier.fillMaxSize()) {
@@ -98,10 +98,10 @@ fun SetupScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            SnapTestBrandHeader()
+            SnapTestBrandHeader(onToggleLanguage = onToggleLanguage)
 
             Text(
-                text = stringResource(R.string.brand_tagline),
+                text = strings.brandTagline,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -113,7 +113,7 @@ fun SetupScreen(
             PdfUploadCard(
                 selectedPdf = state.selectedPdf,
                 isInspecting = state.isInspectingPdf,
-                errorMessage = state.pdfErrorMessage,
+                errorMessage = state.pdfError?.resolve(strings.language),
                 onPickPdf = onPickPdf,
                 onClearPdf = onClearPdf,
             )
@@ -130,12 +130,12 @@ fun SetupScreen(
                 ) {
                     SnapStepBadge(
                         number = "2",
-                        label = stringResource(R.string.quiz_settings_title),
+                        label = strings.quizSettingsTitle,
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "${stringResource(R.string.question_count_label)} (${state.settings.questionCount})",
+                            text = "${strings.questionCountLabel} (${state.settings.questionCount})",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -158,7 +158,7 @@ fun SetupScreen(
                                 onValueChange = onCustomCountChanged,
                                 placeholder = {
                                     Text(
-                                        text = stringResource(R.string.custom_count_hint),
+                                        text = strings.customCountHint,
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 },
@@ -180,7 +180,7 @@ fun SetupScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = stringResource(R.string.difficulty_label),
+                            text = strings.difficultyLabel,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -190,7 +190,7 @@ fun SetupScreen(
                         ) {
                             DifficultyLevel.entries.forEach { level ->
                                 SnapSelectablePill(
-                                    label = level.label,
+                                    label = strings.difficultyLabel(level),
                                     selected = state.settings.difficulty == level,
                                     onClick = { onSelectDifficulty(level) },
                                     leadingBolt = true,
@@ -202,7 +202,7 @@ fun SetupScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = stringResource(R.string.question_types_label),
+                            text = strings.questionTypesLabel,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -212,7 +212,7 @@ fun SetupScreen(
                         ) {
                             QuestionType.entries.forEach { type ->
                                 SnapSelectablePill(
-                                    label = type.label,
+                                    label = strings.questionTypeLabel(type),
                                     selected = type in state.settings.selectedTypes,
                                     onClick = { onToggleQuestionType(type) },
                                     modifier = Modifier.testTag("type_${type.name.lowercase()}"),
@@ -223,7 +223,7 @@ fun SetupScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = stringResource(R.string.topic_focus_label),
+                            text = strings.topicFocusLabel,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -232,7 +232,7 @@ fun SetupScreen(
                             onValueChange = onTopicFocusChanged,
                             placeholder = {
                                 Text(
-                                    text = stringResource(R.string.topic_focus_placeholder),
+                                    text = strings.topicFocusPlaceholder,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             },
@@ -252,7 +252,8 @@ fun SetupScreen(
                 }
             }
 
-            if (!state.generationErrorMessage.isNullOrBlank()) {
+            val generationErrorText = state.generationError?.resolve(strings.language)
+            if (!generationErrorText.isNullOrBlank()) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -272,7 +273,7 @@ fun SetupScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = state.generationErrorMessage,
+                            text = generationErrorText,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.weight(1f),
@@ -283,7 +284,7 @@ fun SetupScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier.testTag("retry_generation_button"),
                         ) {
-                            Text(stringResource(R.string.retry_button))
+                            Text(strings.retryButton)
                         }
                     }
                 }
@@ -313,9 +314,9 @@ fun SetupScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (canStart) {
-                        "${stringResource(R.string.start_quiz_button)} (${state.settings.questionCount})"
+                        "${strings.generateQuizButton} (${state.settings.questionCount})"
                     } else {
-                        stringResource(R.string.start_quiz_button)
+                        strings.generateQuizButton
                     },
                     style = MaterialTheme.typography.titleMedium,
                 )
@@ -335,7 +336,7 @@ fun SetupScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = stringResource(R.string.privacy_wipe_notice),
+                    text = strings.privacyWipeNotice,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -354,6 +355,7 @@ private fun PdfUploadCard(
     onPickPdf: () -> Unit,
     onClearPdf: () -> Unit,
 ) {
+    val strings = LocalSnapStrings.current
     val borderBrush = when {
         errorMessage != null -> Brush.linearGradient(
             listOf(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.error.copy(alpha = 0.6f))
@@ -381,7 +383,7 @@ private fun PdfUploadCard(
         ) {
             SnapStepBadge(
                 number = "1",
-                label = stringResource(R.string.upload_pdf_title),
+                label = strings.uploadPdfTitle,
             )
 
             when {
@@ -400,7 +402,7 @@ private fun PdfUploadCard(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Reading & validating PDF…",
+                            text = strings.validatingPdfStatus,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -408,12 +410,7 @@ private fun PdfUploadCard(
                 }
 
                 selectedPdf != null -> {
-                    val languageTag = when (selectedPdf.detectedLanguage) {
-                        StudyLanguage.ARABIC -> "Arabic"
-                        StudyLanguage.ENGLISH -> "English"
-                        StudyLanguage.AUTO -> "Auto-detect"
-                    }
-
+                    val languageTag = strings.studyLanguageLabel(selectedPdf.detectedLanguage)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
@@ -432,7 +429,7 @@ private fun PdfUploadCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Description,
-                                    contentDescription = stringResource(R.string.cd_pdf_status_icon),
+                                    contentDescription = strings.cdPdfStatusIcon,
                                     tint = MaterialTheme.colorScheme.tertiary,
                                 )
                             }
@@ -447,7 +444,7 @@ private fun PdfUploadCard(
                                 )
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(
-                                    text = "${selectedPdf.formattedSize} · ${selectedPdf.pageCount} ${if (selectedPdf.pageCount == 1) "page" else "pages"} · $languageTag",
+                                    text = "${selectedPdf.formattedSize} · ${strings.pageCountLabel(selectedPdf.pageCount)} · $languageTag",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -461,7 +458,7 @@ private fun PdfUploadCard(
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = stringResource(R.string.pdf_ready_status),
+                                        text = strings.pdfReadyStatus,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.tertiary,
                                     )
@@ -473,7 +470,7 @@ private fun PdfUploadCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.remove_pdf_button),
+                                    contentDescription = strings.clearFileCd,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -498,7 +495,7 @@ private fun PdfUploadCard(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.change_pdf_button))
+                            Text(strings.swapPdfButton)
                         }
                     }
                 }
@@ -524,7 +521,7 @@ private fun PdfUploadCard(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.upload_pdf_subtitle),
+                                text = strings.uploadPdfSubtitle,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -550,7 +547,7 @@ private fun PdfUploadCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = stringResource(R.string.pick_pdf_button),
+                            text = strings.pickPdfButton,
                             style = MaterialTheme.typography.labelLarge,
                         )
                     }

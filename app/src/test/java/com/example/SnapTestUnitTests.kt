@@ -7,11 +7,14 @@ import com.example.data.ai.QuizResponseParser
 import com.example.data.pdf.PdfDocumentInspector
 import com.example.data.pdf.PdfTextExtractor
 import com.example.domain.QuizGrader
+import com.example.domain.model.AppLanguage
+import com.example.domain.model.LocalizedSnapException
 import com.example.domain.model.PdfDocumentInfo
 import com.example.domain.model.QuestionType
 import com.example.domain.model.QuizQuestion
 import com.example.domain.model.QuizSettings
 import com.example.domain.model.StudyLanguage
+import com.example.ui.localization.stringsFor
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +27,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class SnapTestUnitTests {
+
+    @Test
+    fun `gemini repository uses gemini-3_5-flash-lite exclusively`() {
+        assertEquals("gemini-3.5-flash-lite", GeminiQuizGenerationRepository.MODEL_NAME)
+    }
 
     @Test
     fun `pdf extractor rejects non-pdf bytes`() {
@@ -144,7 +152,7 @@ class SnapTestUnitTests {
     }
 
     @Test
-    fun `gemini repository returns clear error when API key is missing instead of sample fallback`() = runTest {
+    fun `gemini repository returns localized error when API key is missing`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = GeminiQuizGenerationRepository(
             pdfInspector = PdfDocumentInspector(context),
@@ -162,6 +170,19 @@ class SnapTestUnitTests {
 
         val result = repo.generateQuiz(pdf, QuizSettings())
         assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message?.contains("API key", ignoreCase = true) == true)
+        val ex = result.exceptionOrNull() as? LocalizedSnapException
+        assertTrue(ex != null)
+        assertTrue(ex!!.localized.en.contains("API key", ignoreCase = true))
+        assertTrue(ex.localized.ar.contains("GEMINI_API_KEY"))
+    }
+
+    @Test
+    fun `bilingual strings resolve Arabic and English labels cleanly`() {
+        val en = stringsFor(AppLanguage.ENGLISH)
+        val ar = stringsFor(AppLanguage.ARABIC)
+        assertEquals("Generate Quiz", en.generateQuizButton)
+        assertEquals("إنشاء الاختبار", ar.generateQuizButton)
+        assertEquals("Finish & Wipe Session", en.finishAndWipeButton)
+        assertEquals("إنهاء ومسح الجلسة", ar.finishAndWipeButton)
     }
 }

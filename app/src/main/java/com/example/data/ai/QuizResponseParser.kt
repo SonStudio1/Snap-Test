@@ -1,6 +1,8 @@
 package com.example.data.ai
 
 import com.example.data.pdf.PdfTextExtractor
+import com.example.domain.model.LocalizedSnapException
+import com.example.domain.model.LocalizedText
 import com.example.domain.model.QuestionType
 import com.example.domain.model.QuizGenerationResult
 import com.example.domain.model.QuizQuestion
@@ -17,7 +19,14 @@ object QuizResponseParser {
     fun parse(rawPayload: String): Result<QuizGenerationResult> {
         val cleaned = sanitizeJsonPayload(rawPayload)
         if (cleaned.isBlank()) {
-            return Result.failure(IllegalStateException("Gemini returned an empty response. Please tap Retry."))
+            return Result.failure(
+                LocalizedSnapException(
+                    LocalizedText(
+                        en = "Gemini returned an empty response. Please tap Retry.",
+                        ar = "أرجع Gemini استجابة فارغة. يرجى الضغط على إعادة المحاولة.",
+                    )
+                )
+            )
         }
 
         return try {
@@ -25,19 +34,36 @@ object QuizResponseParser {
 
             if (root.optBoolean("insufficientContent", false)) {
                 val reason = root.optString("errorReason").trim()
-                    .ifBlank { "This PDF does not contain enough readable text to generate a grounded quiz." }
-                return Result.failure(IllegalStateException(reason))
+                return Result.failure(
+                    if (reason.isNotBlank()) {
+                        IllegalStateException(reason)
+                    } else {
+                        LocalizedSnapException(
+                            LocalizedText(
+                                en = "This PDF does not contain enough readable text to generate a grounded quiz.",
+                                ar = "لا يحتوي ملف PDF هذا على نص مقروء كافٍ لإنشاء اختبار موثق.",
+                            )
+                        )
+                    }
+                )
             }
 
             val languageLabel = root.optString("detectedLanguage").trim().lowercase()
             var detectedLanguage = when {
-                languageLabel.contains("arab") || languageLabel == "ar" -> StudyLanguage.ARABIC
-                languageLabel.contains("eng") || languageLabel == "en" -> StudyLanguage.ENGLISH
+                languageLabel.contains("arab") || languageLabel == "ar" || languageLabel.contains("عرب") -> StudyLanguage.ARABIC
+                languageLabel.contains("eng") || languageLabel == "en" || languageLabel.contains("إنجل") -> StudyLanguage.ENGLISH
                 else -> StudyLanguage.AUTO
             }
 
             val array = root.optJSONArray("questions")
-                ?: return Result.failure(IllegalStateException("Quiz response was incomplete. Please tap Retry."))
+                ?: return Result.failure(
+                    LocalizedSnapException(
+                        LocalizedText(
+                            en = "Quiz response was incomplete. Please tap Retry.",
+                            ar = "استجابة الاختبار غير مكتملة. يرجى الضغط على إعادة المحاولة.",
+                        )
+                    )
+                )
 
             val parsed = mutableListOf<QuizQuestion>()
             for (i in 0 until array.length()) {
@@ -48,7 +74,12 @@ object QuizResponseParser {
 
             if (parsed.isEmpty()) {
                 return Result.failure(
-                    IllegalStateException("No valid questions could be built from this PDF. Try adjusting your settings or file.")
+                    LocalizedSnapException(
+                        LocalizedText(
+                            en = "No valid questions could be built from this PDF. Try adjusting your settings or file.",
+                            ar = "تعذر إنشاء أسئلة صالحة من هذا الملف. جرّب تعديل الإعدادات أو اختيار ملف آخر.",
+                        )
+                    )
                 )
             }
 
@@ -65,7 +96,12 @@ object QuizResponseParser {
             )
         } catch (e: Exception) {
             Result.failure(
-                IllegalStateException("Could not read the generated quiz format (${e.message}). Please tap Retry.")
+                LocalizedSnapException(
+                    LocalizedText(
+                        en = "Could not read the generated quiz format (${e.message}). Please tap Retry.",
+                        ar = "تعذرت قراءة تنسيق الاختبار المُنشأ (${e.message}). يرجى الضغط على إعادة المحاولة.",
+                    )
+                )
             )
         }
     }

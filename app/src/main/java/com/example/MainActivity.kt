@@ -15,13 +15,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.domain.model.AppLanguage
 import com.example.ui.SnapTestScreenState
 import com.example.ui.SnapTestViewModel
+import com.example.ui.localization.LocalSnapStrings
+import com.example.ui.localization.stringsFor
 import com.example.ui.screens.GeneratingScreen
 import com.example.ui.screens.QuizScreen
 import com.example.ui.screens.ResultsScreen
@@ -54,6 +60,13 @@ fun SnapTestApp(
     viewModel: SnapTestViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val strings = stringsFor(appLanguage)
+    val layoutDirection = if (appLanguage == AppLanguage.ARABIC) {
+        LayoutDirection.Rtl
+    } else {
+        LayoutDirection.Ltr
+    }
 
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -61,52 +74,61 @@ fun SnapTestApp(
         viewModel.onPdfSelected(uri)
     }
 
-    AnimatedContent(
-        targetState = uiState,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
-        contentKey = { state -> state::class },
-        label = "snap_test_screen_transition",
-    ) { state ->
-        when (state) {
-            is SnapTestScreenState.Setup -> {
-                SetupScreen(
-                    state = state,
-                    onPickPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                    onClearPdf = viewModel::clearSelectedPdf,
-                    onSelectPresetCount = viewModel::selectPresetQuestionCount,
-                    onCustomCountChanged = viewModel::onCustomQuestionCountChanged,
-                    onSelectDifficulty = viewModel::selectDifficulty,
-                    onToggleQuestionType = viewModel::toggleQuestionType,
-                    onTopicFocusChanged = viewModel::onTopicFocusChanged,
-                    onDismissWipedBanner = viewModel::dismissSessionWipedBanner,
-                    onStartQuiz = viewModel::startQuizGeneration,
-                )
-            }
+    CompositionLocalProvider(
+        LocalLayoutDirection provides layoutDirection,
+        LocalSnapStrings provides strings,
+    ) {
+        AnimatedContent(
+            targetState = uiState,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            contentKey = { state -> state::class },
+            label = "snap_test_screen_transition",
+        ) { state ->
+            when (state) {
+                is SnapTestScreenState.Setup -> {
+                    SetupScreen(
+                        state = state,
+                        onToggleLanguage = viewModel::toggleAppLanguage,
+                        onPickPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+                        onClearPdf = viewModel::clearSelectedPdf,
+                        onSelectPresetCount = viewModel::selectPresetQuestionCount,
+                        onCustomCountChanged = viewModel::onCustomQuestionCountChanged,
+                        onSelectDifficulty = viewModel::selectDifficulty,
+                        onToggleQuestionType = viewModel::toggleQuestionType,
+                        onTopicFocusChanged = viewModel::onTopicFocusChanged,
+                        onDismissWipedBanner = viewModel::dismissSessionWipedBanner,
+                        onStartQuiz = viewModel::startQuizGeneration,
+                    )
+                }
 
-            is SnapTestScreenState.Generating -> {
-                GeneratingScreen(
-                    state = state,
-                    onCancel = viewModel::cancelGeneration,
-                )
-            }
+                is SnapTestScreenState.Generating -> {
+                    GeneratingScreen(
+                        state = state,
+                        onToggleLanguage = viewModel::toggleAppLanguage,
+                        onCancel = viewModel::cancelGeneration,
+                    )
+                }
 
-            is SnapTestScreenState.InQuiz -> {
-                QuizScreen(
-                    state = state,
-                    onSelectOrTypeAnswer = viewModel::updateDraftAnswer,
-                    onSubmitAnswer = viewModel::submitCurrentAnswer,
-                    onNextOrFinish = viewModel::advanceToNextOrResults,
-                    onRequestExit = viewModel::requestExitQuiz,
-                    onDismissExit = viewModel::dismissExitQuiz,
-                    onConfirmExitAndWipe = { viewModel.wipeSessionAndReset(showWipedConfirmation = true) },
-                )
-            }
+                is SnapTestScreenState.InQuiz -> {
+                    QuizScreen(
+                        state = state,
+                        onToggleLanguage = viewModel::toggleAppLanguage,
+                        onSelectOrTypeAnswer = viewModel::updateDraftAnswer,
+                        onSubmitAnswer = viewModel::submitCurrentAnswer,
+                        onNextOrFinish = viewModel::advanceToNextOrResults,
+                        onRequestExit = viewModel::requestExitQuiz,
+                        onDismissExit = viewModel::dismissExitQuiz,
+                        onConfirmExitAndWipe = { viewModel.wipeSessionAndReset(showWipedConfirmation = true) },
+                    )
+                }
 
-            is SnapTestScreenState.Results -> {
-                ResultsScreen(
-                    state = state,
-                    onFinishAndWipe = { viewModel.wipeSessionAndReset(showWipedConfirmation = true) },
-                )
+                is SnapTestScreenState.Results -> {
+                    ResultsScreen(
+                        state = state,
+                        onToggleLanguage = viewModel::toggleAppLanguage,
+                        onFinishAndWipe = { viewModel.wipeSessionAndReset(showWipedConfirmation = true) },
+                    )
+                }
             }
         }
     }

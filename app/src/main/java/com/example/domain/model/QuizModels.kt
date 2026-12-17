@@ -2,29 +2,53 @@ package com.example.domain.model
 
 import java.util.Locale
 
-enum class DifficultyLevel(val label: String) {
-    EASY("Easy"),
-    MEDIUM("Medium"),
-    HARD("Hard"),
-    MIXED("Mixed"),
+enum class AppLanguage(val code: String, val toggleLabel: String) {
+    ENGLISH("en", "العربية"),
+    ARABIC("ar", "EN"),
 }
 
-enum class QuestionType(val label: String, val shortLabel: String) {
-    MULTIPLE_CHOICE("Multiple Choice", "MCQ"),
-    TRUE_FALSE("True / False", "T/F"),
-    SHORT_ANSWER("Short Answer", "Concept"),
+data class LocalizedText(
+    val en: String,
+    val ar: String,
+) {
+    fun resolve(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
 }
 
-enum class StudyLanguage(val label: String) {
-    ARABIC("Arabic"),
-    ENGLISH("English"),
-    AUTO("Auto"),
+class LocalizedSnapException(
+    val localized: LocalizedText,
+) : IllegalStateException(localized.en)
+
+enum class DifficultyLevel(val label: String, val arabicLabel: String) {
+    EASY("Easy", "سهل"),
+    MEDIUM("Medium", "متوسط"),
+    HARD("Hard", "صعب"),
+    MIXED("Mixed", "متنوع"),
 }
 
-enum class GeneratingStage(val stepNumber: Int, val label: String) {
-    READING_FILE(1, "Reading PDF file…"),
-    EXTRACTING_CONTENT(2, "Extracting study content…"),
-    GENERATING_QUESTIONS(3, "Generating grounded questions…"),
+enum class QuestionType(
+    val label: String,
+    val arabicLabel: String,
+    val shortLabel: String,
+    val arabicShortLabel: String,
+) {
+    MULTIPLE_CHOICE("Multiple Choice", "اختيار من متعدد", "MCQ", "اختيار"),
+    TRUE_FALSE("True / False", "صح / خطأ", "T/F", "صح/خطأ"),
+    SHORT_ANSWER("Short Answer", "إجابة قصيرة", "Concept", "مفهوم"),
+}
+
+enum class StudyLanguage(val label: String, val arabicLabel: String) {
+    ARABIC("Arabic", "العربية"),
+    ENGLISH("English", "الإنجليزية"),
+    AUTO("Auto", "تلقائي"),
+}
+
+enum class GeneratingStage(val stepNumber: Int, val label: String, val arabicLabel: String) {
+    READING_FILE(1, "Reading PDF file…", "قراءة ملف PDF…"),
+    EXTRACTING_CONTENT(2, "Extracting study content…", "استخراج المحتوى الدراسي…"),
+    GENERATING_QUESTIONS(3, "Generating grounded questions…", "إنشاء الأسئلة المعتمدة…"),
 }
 
 data class QuizSettings(
