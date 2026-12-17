@@ -23,6 +23,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Create .env with GEMINI_API_KEY
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          echo "GEMINI_API_KEY=$GEMINI_API_KEY" > .env
+
       - name: Generate debug keystore if missing
         run: |
           if [ ! -f debug.keystore ]; then
@@ -33,8 +39,6 @@ jobs:
           fi
 
       - name: Build Debug APK
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: gradle assembleDebug --stacktrace
 
       - name: Upload APK artifact
@@ -42,4 +46,3 @@ jobs:
         with:
           name: snap-test-debug-apk
           path: app/build/outputs/apk/debug/*.apk
-          
