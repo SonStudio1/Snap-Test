@@ -1,0 +1,6 @@
+{
+  "name": "Snap Test",
+  "description": "Fast, zero-login PDF study quiz app that generates grounded quizzes with explanations and wipes all session data when finished.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
