@@ -10,10 +10,6 @@ import com.example.domain.model.StudyLanguage
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Sanitizes and parses structured Gemini JSON quiz payloads safely without
- * crashing on malformed fields, unexpected code fences, or partial items.
- */
 object QuizResponseParser {
 
     fun parse(rawPayload: String): Result<QuizGenerationResult> {
@@ -73,6 +69,7 @@ object QuizResponseParser {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
                 val question = parseQuestion(item, parsed.size, detectedLanguage) ?: continue
+                if (isMetaOrTrivialPrompt(question.prompt)) continue
                 parsed.add(question)
             }
 
@@ -80,8 +77,8 @@ object QuizResponseParser {
                 return Result.failure(
                     LocalizedSnapException(
                         LocalizedText(
-                            en = "No valid questions could be built from this study material. Try another file or adjust your settings.",
-                            ar = "تعذر إنشاء أسئلة صالحة من هذا المحتوى الدراسي. جرّب تعديل الإعدادات أو اختيار ملفات أخرى.",
+                            en = "No valid subject-matter questions could be built from this study material. Try another file or adjust settings.",
+                            ar = "تعذر إنشاء أسئلة علمية صالحة من هذا المحتوى الدراسي. جرّب ملفاً آخر أو عدّل الإعدادات.",
                         )
                     )
                 )
@@ -94,7 +91,7 @@ object QuizResponseParser {
 
             Result.success(
                 QuizGenerationResult(
-                    questions = parsed,
+                    questions = parsed.mapIndexed { idx, q -> q.copy(index = idx) },
                     detectedLanguage = detectedLanguage,
                 )
             )
@@ -108,6 +105,17 @@ object QuizResponseParser {
                 )
             )
         }
+    }
+
+    private fun isMetaOrTrivialPrompt(prompt: String): Boolean {
+        val lower = prompt.lowercase()
+        val blocked = listOf(
+            "extracted text", "garbled", "url", "website", "link", "page number",
+            "book title", "file name", "font", "format", "metadata",
+            "الرابط", "الموقع", "رقم الصفحة", "اسم الكتاب", "اسم الملف", "الخط",
+            "النص المستخرج", "جودة الملف", "وضوح الخط"
+        )
+        return blocked.any { lower.contains(it) }
     }
 
     private fun parseQuestion(
@@ -161,7 +169,7 @@ object QuizResponseParser {
             .filter { it.isNotBlank() }
 
         val defaultExplanation = if (isArabicQuestion) {
-            "تؤكد المادة الدراسية المرفوعة هذه الحقيقة بناءً على المفهوم الأساسي الوارد في النص."
+            "تؤكد المادة الدراسية المرفوعة هذه الإجابة بناءً على المفهوم الأساسي الوارد في المحتوى."
         } else {
             "This answer is supported directly by the core concept in your uploaded study material."
         }
