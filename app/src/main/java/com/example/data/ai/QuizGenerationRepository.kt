@@ -39,10 +39,6 @@ interface QuizGenerationRepository {
     ): Result<QuizGenerationResult>
 }
 
-/**
- * Direct Gemini Developer API repository powered by BuildConfig.GEMINI_API_KEY
- * using gemini-3.5-flash-lite exclusively (primary and transient retry).
- */
 class GeminiQuizGenerationRepository(
     private val pdfInspector: PdfDocumentInspector,
     private val apiKeyProvider: () -> String = { BuildConfig.GEMINI_API_KEY },
@@ -53,19 +49,19 @@ class GeminiQuizGenerationRepository(
         private const val TAG = "GeminiQuizRepo"
         private const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         const val MODEL_NAME = "gemini-3.5-flash-lite"
-        private const val PRIMARY_TIMEOUT_MS = 35_000L
-        private const val RETRY_TIMEOUT_MS = 32_000L
-        private const val MAX_INLINE_PDF_BYTES = 10L * 1024L * 1024L
-        private const val MAX_TEXT_PROMPT_CHARS = 18_000
+        private const val PRIMARY_TIMEOUT_MS = 28_000L
+        private const val RETRY_TIMEOUT_MS = 25_000L
+        private const val MAX_INLINE_PDF_BYTES = 8L * 1024L * 1024L
+        private const val MAX_TEXT_PROMPT_CHARS = 14_000
     }
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .retryOnConnectionFailure(true)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(40, TimeUnit.SECONDS)
-            .callTimeout(45, TimeUnit.SECONDS)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(32, TimeUnit.SECONDS)
             .build()
     }
 
@@ -94,16 +90,19 @@ class GeminiQuizGenerationRepository(
             val pdfBytes: ByteArray? = when (material) {
                 is StudyMaterial.Pdf -> {
                     val pdf = material.info
-                    val useExtractedTextOnly = pdf.hasRichExtractedText ||
-                        (pdf.fileSizeBytes > MAX_INLINE_PDF_BYTES && pdf.extractedPreviewText.length >= 250)
+                    val cleanExtractedText = sanitizeExtractedPdfText(pdf.extractedPreviewText)
+                    val isExtractedTextClean = cleanExtractedText.length >= 180 &&
+                        !looksGarbled(cleanExtractedText)
 
-                    val bytes = if (!useExtractedTextOnly && pdf.fileSizeBytes <= MAX_INLINE_PDF_BYTES) {
+                    val bytes = if (pdf.fileSizeBytes <= MAX_INLINE_PDF_BYTES && !isExtractedTextClean) {
+                        pdfInspector.readPdfBytesForUpload(pdf.uriString)
+                    } else if (pdf.fileSizeBytes <= MAX_INLINE_PDF_BYTES && cleanExtractedText.length < 180) {
                         pdfInspector.readPdfBytesForUpload(pdf.uriString)
                     } else {
                         null
                     }
 
-                    if (bytes == null && pdf.extractedPreviewText.length < 120) {
+                    if (bytes == null && cleanExtractedText.length < 80) {
                         return@withContext Result.failure(
                             LocalizedSnapException(
                                 LocalizedText(
@@ -148,7 +147,26 @@ class GeminiQuizGenerationRepository(
                 requestJson = requestJson,
             )
 
-            QuizResponseParser.parse(rawModelText)
+            val parsedResult = QuizResponseParser.parse(rawModelText)
+            parsedResult.map { result ->
+                val filtered = result.questions.filter { q ->
+                    !isTrivialOrMetaQuestion(q.prompt) &&
+                        (appLanguage != AppLanguage.ARABIC || q.prompt.any(PdfTextExtractor::isArabicChar))
+                }
+                if (filtered.isNotEmpty()) {
+                    result.copy(
+                        questions = filtered.take(settings.questionCount.coerceAtLeast(1))
+                            .mapIndexed { idx, item -> item.copy(index = idx) },
+                        detectedLanguage = if (appLanguage == AppLanguage.ARABIC) StudyLanguage.ARABIC else result.detectedLanguage,
+                    )
+                } else {
+                    result.copy(
+                        questions = result.questions.take(settings.questionCount.coerceAtLeast(1))
+                            .mapIndexed { idx, item -> item.copy(index = idx) },
+                        detectedLanguage = if (appLanguage == AppLanguage.ARABIC) StudyLanguage.ARABIC else result.detectedLanguage,
+                    )
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: TimeoutCancellationException) {
@@ -157,7 +175,7 @@ class GeminiQuizGenerationRepository(
                 LocalizedSnapException(
                     LocalizedText(
                         en = "Connection timed out. Please check your network or try fewer questions, then tap Retry.",
-                        ar = "انتهت مهلة الاتصال. يرجى التحقق من شبكة الإنترنت أو تقليل عدد الأسئلة ثم الضغط على إعادة المحاولة.",
+                        ar = "انتهت مهلة الاتصال. تحقق من الإنترنت أو قلل عدد الأسئلة ثم اضغط إعادة المحاولة.",
                     )
                 )
             )
@@ -167,7 +185,7 @@ class GeminiQuizGenerationRepository(
                 LocalizedSnapException(
                     LocalizedText(
                         en = "Network request timed out on a slow connection. Your files are still ready — tap Retry.",
-                        ar = "انتهت مهلة الشبكة بسبب بطء الاتصال. ملفاتك ما زالت جاهزة — اضغط إعادة المحاولة.",
+                        ar = "انتهت مهلة الشبكة بسبب بطء الاتصال. ملفاتك محفوظة — اضغط إعادة المحاولة.",
                     )
                 )
             )
@@ -200,6 +218,41 @@ class GeminiQuizGenerationRepository(
         }
     }
 
+    private fun sanitizeExtractedPdfText(raw: String): String {
+        if (raw.isBlank()) return ""
+        return raw
+            .lines()
+            .filterNot { line ->
+                val trimmed = line.trim()
+                trimmed.startsWith("http://", ignoreCase = true) ||
+                    trimmed.startsWith("https://", ignoreCase = true) ||
+                    trimmed.contains("e-learning", ignoreCase = true) ||
+                    trimmed.equals("e-learning", ignoreCase = true)
+            }
+            .joinToString("\n")
+            .trim()
+    }
+
+    private fun looksGarbled(text: String): Boolean {
+        val nonWhitespace = text.filterNot { it.isWhitespace() }
+        if (nonWhitespace.isEmpty()) return true
+        val weirdCount = nonWhitespace.count { ch ->
+            !ch.isLetterOrDigit() && ch !in setOf('.', ',', '،', ':', '؛', '-', '(', ')', '/', 'ـ', '«', '»', '"', '\'')
+        }
+        return (weirdCount.toDouble() / nonWhitespace.length) > 0.25
+    }
+
+    private fun isTrivialOrMetaQuestion(prompt: String): Boolean {
+        val lower = prompt.lowercase()
+        val forbiddenTokens = listOf(
+            "extracted text", "garbled", "url", "website", "link", "page number",
+            "book title", "file name", "font", "format", "metadata", "pdf",
+            "الرابط", "الموقع", "رقم الصفحة", "اسم الكتاب", "اسم الملف", "الخط",
+            "النص المستخرج", "جودة الملف", "وضوح الخط", "المؤلف"
+        )
+        return forbiddenTokens.any { lower.contains(it) }
+    }
+
     private suspend fun executeWithTransientRetry(
         apiKey: String,
         requestJson: String,
@@ -210,7 +263,7 @@ class GeminiQuizGenerationRepository(
             }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "$MODEL_NAME timed out after ${PRIMARY_TIMEOUT_MS}ms; retrying once with $MODEL_NAME")
+            Log.w(TAG, "$MODEL_NAME timed out after ${PRIMARY_TIMEOUT_MS}ms; retrying once")
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiHttpException) {
@@ -218,13 +271,13 @@ class GeminiQuizGenerationRepository(
                 throw e
             }
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "$MODEL_NAME hit transient HTTP ${e.statusCode}; retrying once with $MODEL_NAME")
+            Log.w(TAG, "$MODEL_NAME hit transient HTTP ${e.statusCode}; retrying once")
         } catch (e: SocketTimeoutException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "$MODEL_NAME hit socket timeout; retrying once with $MODEL_NAME")
+            Log.w(TAG, "$MODEL_NAME hit socket timeout; retrying once")
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "$MODEL_NAME hit transient I/O error; retrying once with $MODEL_NAME", e)
+            Log.w(TAG, "$MODEL_NAME hit transient I/O error; retrying once", e)
         }
 
         return withTimeout(RETRY_TIMEOUT_MS) {
@@ -307,7 +360,7 @@ class GeminiQuizGenerationRepository(
         val focusClause = if (settings.topicFocus.isNotBlank()) {
             "Focus strictly on this topic/chapter if present in the material: \"${settings.topicFocus}\"."
         } else {
-            "Cover the core subject-matter concepts, definitions, rules, events, dates, figures, causes/effects, and comparisons."
+            "Cover core academic concepts, definitions, principles, historical/scientific events, dates, figures, causes/effects, and comparisons."
         }
 
         val strictArabicRequired = appLanguage == AppLanguage.ARABIC ||
@@ -316,41 +369,32 @@ class GeminiQuizGenerationRepository(
         val languagePolicy = if (strictArabicRequired) {
             """
             STRICT ARABIC OUTPUT POLICY (NON-NEGOTIABLE):
-            - Arabic UI mode or Arabic study material is active.
-            - You MUST write 100% of EVERY field ("prompt", every entry in "options", "correctAnswer", "acceptedKeywords", "explanation", "sourceNote", and "errorReason") strictly in natural, clear Arabic (العربية الفصحى المبسطة). NEVER write English sentences or English options.
+            - You MUST write 100% of EVERY field ("prompt", every entry in "options", "correctAnswer", "acceptedKeywords", "explanation", "sourceNote", and "errorReason") strictly in natural, clear Arabic. NEVER write English sentences, English options, or English meta-questions.
             - Set "detectedLanguage" to "Arabic".
             - For TRUE_FALSE questions, "options" MUST be ["صحيح", "خطأ"] and "correctAnswer" MUST be "صحيح" or "خطأ".
             """.trimIndent()
         } else {
             """
             STRICT LANGUAGE MATCHING POLICY:
-            - Inspect the uploaded PDF or images carefully for language.
-            - If the study material contains Arabic text (or is predominantly Arabic), write 100% of EVERY field ("prompt", "options", "correctAnswer", "acceptedKeywords", "explanation", "sourceNote", "errorReason") strictly in natural, clear Arabic (never English), set "detectedLanguage" to "Arabic", and set TRUE_FALSE options to ["صحيح", "خطأ"].
+            - If the study material contains Arabic text, write 100% of EVERY field strictly in natural Arabic, set "detectedLanguage" to "Arabic", and set TRUE_FALSE options to ["صحيح", "خطأ"].
             - Otherwise write 100% of EVERY field in clear English, set "detectedLanguage" to "English", and set TRUE_FALSE options to ["True", "False"].
             """.trimIndent()
         }
 
         val systemText = """
-            You are Snap Test, a focused educational study-quiz generator.
-            CORE ACCURACY & ANTI-TRIVIALITY RULES:
-            1. STRICT SUBJECT-MATTER ONLY: Ground EVERY question strictly in educational concepts present in the uploaded PDF or images.
-            2. FORBIDDEN TRIVIAL QUESTIONS: NEVER generate questions about URLs, websites, e-learning links, QR codes, page numbers, book/file titles, author/publisher names, copyright notices, forewords, font size/clarity, layout/formatting, or file metadata.
-            3. SHORT EXCERPTS STILL PRODUCE REAL QUESTIONS: Even if the upload is a single short page, slide, or small photo excerpt, extract meaningful subject-matter questions (definitions, rules, formulas, historical/scientific events, dates, key figures, causes/effects, comparisons). Only set "insufficientContent" to true if the file/images are completely blank or unreadable blur with zero educational content.
-            4. HELPFUL STUDY EXPLANATIONS: For every question, write a concise 1-2 sentence "explanation" explaining WHY the answer is right and clarifying the underlying concept so it genuinely helps the student study. Put a brief topic/concept tag (never a page number or URL) in "sourceNote".
-            5. QUESTION FORMATS:
-               - MULTIPLE_CHOICE: exactly 4 distinct options where 1 matches "correctAnswer" verbatim.
-               - SHORT_ANSWER: concise "correctAnswer" plus 2-5 "acceptedKeywords" in the exact same language.
+            You are Snap Test, an academic study-quiz generator.
+            STRICT RULES:
+            1. ACADEMIC SUBJECT MATTER ONLY: Every question must test genuine educational facts, definitions, concepts, events, dates, figures, rules, or comparisons from the study material.
+            2. ZERO TRIVIAL / META QUESTIONS: NEVER ask about URLs, websites, e-learning links, page numbers, book/file titles, author/publisher forewords, font clarity, formatting, or extracted text quality.
+            3. EVEN SHORT OR SINGLE-PAGE INPUTS: Generate real subject-matter questions from whatever educational content is present, even on a single page or short excerpt.
+            4. HELPFUL EXPLANATIONS: Include a concise 1-2 sentence "explanation" clarifying why the answer is correct.
             $languagePolicy
         """.trimIndent()
 
-        val sourceDescription = when (material) {
-            is StudyMaterial.Pdf -> "\"${material.info.fileName}\" (${material.info.pageCount} pages)"
-            is StudyMaterial.Images -> "${material.items.size} study image(s)"
-        }
-
+        val targetCount = settings.questionCount.coerceAtLeast(1)
         val userInstruction = """
-            Create a ${settings.difficulty.label} study quiz with ${settings.questionCount} meaningful subject-matter questions from $sourceDescription.
-            Allowed types (distribute across these): $typesList.
+            Create a ${settings.difficulty.label} quiz with exactly $targetCount meaningful subject-matter questions.
+            Allowed types: $typesList.
             $focusClause
         """.trimIndent()
 
@@ -368,7 +412,8 @@ class GeminiQuizGenerationRepository(
                     )
                     userParts.put(JSONObject().put("text", userInstruction))
                 } else {
-                    val boundedText = material.info.extractedPreviewText.take(MAX_TEXT_PROMPT_CHARS)
+                    val boundedText = sanitizeExtractedPdfText(material.info.extractedPreviewText)
+                        .take(MAX_TEXT_PROMPT_CHARS)
                     userParts.put(
                         JSONObject().put(
                             "text",
