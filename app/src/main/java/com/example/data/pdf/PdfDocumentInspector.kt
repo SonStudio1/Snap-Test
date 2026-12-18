@@ -22,30 +22,32 @@ class PdfDocumentInspector(
 ) {
     companion object {
         const val MAX_FILE_SIZE_BYTES = 15L * 1024L * 1024L
-        const val MAX_INLINE_UPLOAD_BYTES = 10L * 1024L * 1024L
-        private const val MAX_INSPECT_BYTES = 5 * 1024 * 1024
+        const val MAX_INLINE_UPLOAD_BYTES = 6L * 1024L * 1024L
+        private const val MAX_INSPECT_BYTES = 4 * 1024 * 1024
     }
 
     suspend fun inspect(uri: Uri): PdfValidationResult = withContext(Dispatchers.IO) {
         try {
             val resolver = context.contentResolver
-            val mimeType = resolver.getType(uri).orEmpty()
+            val mimeType = runCatching { resolver.getType(uri) }.getOrNull().orEmpty()
             var displayName = "study-document.pdf"
             var reportedSize = -1L
 
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
-                ?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                        if (nameIdx >= 0) {
-                            cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
-                        }
-                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                            reportedSize = cursor.getLong(sizeIdx)
+            runCatching {
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (nameIdx >= 0) {
+                                cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                            }
+                            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                                reportedSize = cursor.getLong(sizeIdx)
+                            }
                         }
                     }
-                }
+            }
 
             val looksLikePdfMime = mimeType.isBlank() ||
                 mimeType.equals("application/pdf", ignoreCase = true) ||
@@ -183,21 +185,12 @@ class PdfDocumentInspector(
                 )
             }
 
-            if (summary.hasImageXObjects && !summary.hasTextOperators && !summary.hasFontObjects) {
-                return@withContext PdfValidationResult.Invalid(
-                    LocalizedText(
-                        en = "This PDF appears to be scanned/image-only without selectable text. Try taking photos of the pages and picking them as images, or upload a text-based PDF.",
-                        ar = "يبدو أن ملف PDF هذا ممسوح ضوئياً (صور فقط) بدون نص قابل للتحديد. يمكنك التقاط صور للصفحات واختيارها كصور، أو رفع ملف PDF نصي.",
-                    )
-                )
-            }
-
             if (reportedSize > MAX_INLINE_UPLOAD_BYTES && !summary.hasCleanReadableText) {
                 val formatted = formatByteSize(reportedSize)
                 return@withContext PdfValidationResult.Invalid(
                     LocalizedText(
-                        en = "This PDF ($formatted) is too large to upload raw and has limited selectable text. Please use a PDF under 10 MB.",
-                        ar = "ملف PDF هذا ($formatted) كبير جداً للرفع المباشر ولا يحتوي على نص كافٍ. يرجى استخدام ملف أصغر من 10 ميجابايت.",
+                        en = "This PDF ($formatted) is too large to upload quickly without clear selectable text. Try a smaller PDF or pick page photos.",
+                        ar = "ملف PDF هذا ($formatted) كبير جداً للرفع السريع بدون نص واضح. جرّب ملفاً أصغر أو اختر صوراً للصفحات.",
                     )
                 )
             }
@@ -237,7 +230,7 @@ class PdfDocumentInspector(
             val uri = Uri.parse(uriString)
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 val out = ByteArrayOutputStream()
-                val buf = ByteArray(32 * 1024)
+                val buf = ByteArray(16 * 1024)
                 var total = 0L
                 while (true) {
                     val read = stream.read(buf)
