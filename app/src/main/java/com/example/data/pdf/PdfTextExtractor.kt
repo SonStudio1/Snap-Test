@@ -63,13 +63,11 @@ object PdfTextExtractor {
         var foundTextOp = false
         val startTime = System.currentTimeMillis()
 
-        // 1. Scan uncompressed literal/hex text operators linearly (bounded to first 512 KB of raw latin1)
         val rawScanSlice = if (latin1.length > 512 * 1024) latin1.substring(0, 512 * 1024) else latin1
         if (scanPdfContentLinear(rawScanSlice, extracted)) {
             foundTextOp = true
         }
 
-        // 2. Inflate bounded FlateDecode streams with strict stream, byte, and time budgets
         var streamsInspected = 0
         var totalInflatedBytes = 0
         var searchIndex = 0
@@ -127,10 +125,6 @@ object PdfTextExtractor {
         )
     }
 
-    /**
-     * Detects Arabic vs English based on Unicode script counts in extracted text
-     * (and filename hint if text extraction was sparse due to CID font encoding).
-     */
     fun detectLanguage(text: String, fileNameHint: String = ""): StudyLanguage {
         var arabicCount = 0
         var latinCount = 0
@@ -182,10 +176,6 @@ object PdfTextExtractor {
         return letters >= 320 && weirdSymbols * 10 <= text.length
     }
 
-    /**
-     * Single-pass linear scanner for PDF text operators `(..) Tj`, `[..] TJ`, and
-     * UTF-16BE / Unicode `<..> Tj` without any backtracking regexes.
-     */
     private fun scanPdfContentLinear(source: String, out: StringBuilder): Boolean {
         var found = false
         var i = 0
@@ -233,7 +223,6 @@ object PdfTextExtractor {
                         }
                         i = closeBracket + 1
                     } else {
-                        // Skip ahead to avoid rescanning unclosed '[' sequences
                         i = maxEnd
                     }
                 }
@@ -330,7 +319,6 @@ object PdfTextExtractor {
             if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
                 String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
             } else {
-                // Check if UTF-16BE without BOM (e.g. Arabic 06xx or Latin 00xx pairs)
                 val looksUtf16 = bytes.size >= 4 && bytes.size % 2 == 0 &&
                     (0 until bytes.size step 2).count { bytes[it] == 0x06.toByte() || bytes[it] == 0x00.toByte() } >= bytes.size / 4
                 if (looksUtf16) {
