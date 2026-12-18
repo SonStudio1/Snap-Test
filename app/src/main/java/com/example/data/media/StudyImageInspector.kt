@@ -4,12 +4,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import com.example.domain.model.LocalizedText
 import com.example.domain.model.StudyImageInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -91,10 +93,22 @@ class StudyImageInspector(
         data class Error(val message: LocalizedText) : SingleImageResult
     }
 
+    private fun openImageStream(uri: Uri): InputStream? {
+        val resolver = context.contentResolver
+        val direct = runCatching { resolver.openInputStream(uri) }.getOrNull()
+        if (direct != null) return direct
+
+        val pfd: ParcelFileDescriptor? = runCatching { resolver.openFileDescriptor(uri, "r") }.getOrNull()
+        if (pfd != null) {
+            return ParcelFileDescriptor.AutoCloseInputStream(pfd)
+        }
+        return null
+    }
+
     private fun inspectSingle(uri: Uri, ordinal: Int): SingleImageResult {
         return try {
             val resolver = context.contentResolver
-            val mimeType = resolver.getType(uri).orEmpty()
+            val mimeType = runCatching { resolver.getType(uri) }.getOrNull().orEmpty()
             if (mimeType.isNotBlank() && !mimeType.startsWith("image/", ignoreCase = true)) {
                 return SingleImageResult.Error(
                     LocalizedText(
@@ -106,19 +120,21 @@ class StudyImageInspector(
 
             var displayName = "photo_$ordinal.jpg"
             var reportedSize = -1L
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
-                ?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                        if (nameIdx >= 0) {
-                            cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
-                        }
-                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                            reportedSize = cursor.getLong(sizeIdx)
+            runCatching {
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (nameIdx >= 0) {
+                                cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                            }
+                            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                                reportedSize = cursor.getLong(sizeIdx)
+                            }
                         }
                     }
-                }
+            }
 
             if (reportedSize == 0L) {
                 return SingleImageResult.Error(
@@ -138,12 +154,12 @@ class StudyImageInspector(
             }
 
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { stream ->
+            openImageStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)
             } ?: return SingleImageResult.Error(
                 LocalizedText(
-                    en = "Could not open one of the selected images. Please try again.",
-                    ar = "تعذر فتح إحدى الصور المحددة. يرجى المحاولة مرة أخرى.",
+                    en = "Could not open one of the selected images. Please pick it from your gallery or device storage.",
+                    ar = "تعذر فتح إحدى الصور المحددة. جرّب اختيارها من المعرض أو ملفات الجهاز.",
                 )
             )
 
@@ -159,10 +175,10 @@ class StudyImageInspector(
             val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, MAX_DIMENSION_PX)
             val decodeOptions = BitmapFactory.Options().apply {
                 inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inPreferredConfig = Bitmap.Config.RGB_565
             }
 
-            val decoded = resolver.openInputStream(uri)?.use { stream ->
+            val decoded = openImageStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, decodeOptions)
             } ?: return SingleImageResult.Error(
                 LocalizedText(
